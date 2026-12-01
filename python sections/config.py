@@ -1,5 +1,5 @@
-import hashlib
 import os
+import secrets
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
@@ -29,12 +29,27 @@ DB_PASSWORD = _obrigatorio("DB_PASSWORD")
 
 # ── Configurações de Segurança e Servidor Flask ──────────────────────────────
 
-SECRET_KEY = os.getenv("SECRET_KEY") or hashlib.sha256(
-    f"budgetcontrol-v1:{DB_HOST}:{DB_USER}:{DB_PASSWORD}".encode("utf-8")
-).hexdigest()
-
 FLASK_DEBUG = os.getenv("FLASK_DEBUG", "0").strip().lower() in ("1", "true", "yes")
 FLASK_PORT  = int(os.getenv("FLASK_PORT", "5000"))
+
+_secret_key_env = (os.getenv("SECRET_KEY") or "").strip()
+if not _secret_key_env:
+    if FLASK_DEBUG:
+        _secret_key_env = secrets.token_hex(32)
+    else:
+        print("[ERRO FATAL] Variável de ambiente obrigatória não encontrada: 'SECRET_KEY'")
+        print("  → Gere uma chave segura com: python -c \"import secrets; print(secrets.token_hex(32))\"")
+        sys.exit(1)
+elif not FLASK_DEBUG and len(_secret_key_env) < 32:
+    print("[ERRO FATAL] 'SECRET_KEY' deve ter pelo menos 32 caracteres em produção.")
+    sys.exit(1)
+
+SECRET_KEY = _secret_key_env
+
+_cookie_secure_default = "0" if FLASK_DEBUG else "1"
+SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", _cookie_secure_default).strip().lower() in ("1", "true", "yes")
+TRUSTED_PROXY_COUNT = max(0, int(os.getenv("TRUSTED_PROXY_COUNT", "1")))
+USER_CACHE_TTL = max(0.0, float(os.getenv("USER_CACHE_TTL", "0")))
 
 # ── Configurações de E-mail (SMTP) e Recuperação de Senha ────────────────────
 SMTP_HOST     = os.getenv("SMTP_HOST", "").strip()

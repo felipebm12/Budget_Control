@@ -1,13 +1,16 @@
 import csv
+import hmac
 import html
 import io
 import logging
 import math
 import os
+import secrets
 import smtplib
 import ssl
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
 from functools import wraps
 from pathlib import Path
@@ -15,6 +18,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 from flask import Flask, render_template, jsonify, request, send_file, send_from_directory, redirect, url_for, flash, session
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
+from werkzeug.middleware.proxy_fix import ProxyFix
 import config
 import database
 import report
@@ -38,16 +42,29 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 app = Flask(__name__)
+if config.TRUSTED_PROXY_COUNT > 0:
+    app.wsgi_app = ProxyFix(
+        app.wsgi_app,
+        x_for=config.TRUSTED_PROXY_COUNT,
+        x_proto=config.TRUSTED_PROXY_COUNT,
+        x_host=config.TRUSTED_PROXY_COUNT,
+    )
 app.secret_key = config.SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "0").strip().lower() in ("1", "true", "yes")
+app.config["SESSION_COOKIE_SECURE"] = config.SESSION_COOKIE_SECURE
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800  # 7 dias para arquivos estáticos (/static/css/style.css)
 
-# ── Rate Limiting em Memória (Proteção contra Força Bruta) ───────────────────
+# ── Rate Limiting em Memória (Proteção contra Força Bruta e Flood) ───────────
 _rate_limit_lock = threading.Lock()
 _rate_limit_buckets: dict[str, list[float]] = {}
+_RATE_LIMIT_MAX_KEYS = 5000
+
+
+def _obter_ip_cliente() -> str:
+    """Retorna o IP do cliente já resolvido com segurança pelo ProxyFix (impede spoof de X-Forwarded-For)."""
+    return request.remote_addr or "unknown"
 
 
 def _verificar_rate_limit(chave: str, max_tentativas: int, janela_segundos: int) -> bool:
@@ -61,6 +78,14 @@ def _verificar_rate_limit(chave: str, max_tentativas: int, janela_segundos: int)
             ]
             for k in chaves_expiradas:
                 _rate_limit_buckets.pop(k, None)
+
+            if len(_rate_limit_buckets) >= _RATE_LIMIT_MAX_KEYS:
+                mais_antigas = sorted(
+                    _rate_limit_buckets.items(),
+                    key=lambda item: item[1][-1] if item[1] else 0.0,
+                )[: len(_rate_limit_buckets) - _RATE_LIMIT_MAX_KEYS + 100]
+                for k, _ in mais_antigas:
+                    _rate_limit_buckets.pop(k, None)
 
         timestamps = _rate_limit_buckets.get(chave, [])
         timestamps = [t for t in timestamps if (agora - t) < janela_segundos]
@@ -77,6 +102,21 @@ def _limpar_rate_limit(chave: str) -> None:
         _rate_limit_buckets.pop(chave, None)
 
 
+def _gerar_csrf_token() -> str:
+    """Gera (ou retorna) o token CSRF criptográfico associado à sessão atual."""
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+@app.context_processor
+def _injetar_csrf_templates():
+    """Disponibiliza csrf_token() em todos os templates Jinja2."""
+    return {"csrf_token": _gerar_csrf_token}
+
+
 def _url_redirecionamento_segura(destino: str | None) -> bool:
     """Garante que o parâmetro next aponte apenas para caminhos relativos locais (evita Open Redirect)."""
     if not destino:
@@ -89,39 +129,66 @@ def _url_redirecionamento_segura(destino: str | None) -> bool:
 
 
 @app.before_request
-def _proteger_csrf_mesma_origem():
-    """Valida Origin/Referer em requisições de mutação para mitigar CSRF cross-origin."""
+def _proteger_csrf_e_rate_limit_api():
+    """Valida token CSRF + mesma origem em mutações e aplica rate limit global em /api/*."""
+    if request.path.startswith("/api/"):
+        chave_api = f"api_global:{current_user.id}" if current_user.is_authenticated else f"api_global_ip:{_obter_ip_cliente()}"
+        if not _verificar_rate_limit(chave_api, max_tentativas=120, janela_segundos=60):
+            return jsonify({"erro": "Limite de requisições excedido. Aguarde alguns segundos e tente novamente."}), 429
+
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
         origin = request.headers.get("Origin")
         referer = request.headers.get("Referer")
-        forwarded_host = (request.headers.get("X-Forwarded-Host") or "").split(",")[0].strip()
-        hosts_validos = {h for h in (request.host, forwarded_host) if h}
+        host_valido = request.host
 
         if origin:
-            if origin == "null" or urlsplit(origin).netloc not in hosts_validos:
+            if origin == "null" or urlsplit(origin).netloc != host_valido:
                 return jsonify({"erro": "Requisição bloqueada: origem inválida (CSRF)."}), 403
         elif referer:
-            if urlsplit(referer).netloc not in hosts_validos:
+            if urlsplit(referer).netloc != host_valido:
                 return jsonify({"erro": "Requisição bloqueada: referenciador inválido (CSRF)."}), 403
+
+        token_sessao = session.get("_csrf_token")
+        token_enviado = request.headers.get("X-CSRF-Token") or request.form.get("_csrf_token")
+        if not token_sessao or not token_enviado or not hmac.compare_digest(str(token_sessao), str(token_enviado)):
+            return jsonify({"erro": "Requisição bloqueada: token CSRF ausente ou inválido."}), 403
 
 
 @app.after_request
 def _aplicar_headers_seguranca(response):
-    """Adiciona cabeçalhos HTTP de segurança e políticas de cache em todas as respostas."""
+    """Adiciona cabeçalhos HTTP de segurança (incluindo CSP e HSTS) e políticas de cache em todas as respostas."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "object-src 'none'",
+    )
+    if not config.FLASK_DEBUG and (request.is_secure or config.SESSION_COOKIE_SECURE):
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 
     if request.path.startswith("/fonts/") or request.path == "/favicon.ico" or request.path.startswith("/static/"):
         response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
     elif (
         request.path.startswith("/api/")
-        or request.path in ("/", "/login", "/esqueci-senha")
+        or request.path in ("/", "/login", "/logout", "/esqueci-senha")
         or request.path.startswith("/redefinir-senha/")
     ):
         response.headers.setdefault("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         response.headers.setdefault("Pragma", "no-cache")
+        vary_atual = response.headers.get("Vary", "")
+        if "cookie" not in vary_atual.lower():
+            response.headers["Vary"] = f"{vary_atual}, Cookie".lstrip(", ")
 
     return response
 
@@ -135,7 +202,7 @@ login_manager.login_message = "Faça login para acessar o sistema."
 
 
 class Usuario(UserMixin):
-    """Representa o usuário autenticado na sessão Flask, incluindo suas permissões granulares."""
+    """Representa o usuário autenticado na sessão Flask, incluindo suas permissões granulares e versão de sessão."""
     def __init__(self, data: dict):
         self.id = str(data["id"])
         self.username = data["username"]
@@ -143,6 +210,11 @@ class Usuario(UserMixin):
         self.email = data.get("email", "")
         self.tipo = data["tipo"]
         self.permissoes = database.normalizar_permissoes(data.get("permissoes"), self.tipo)
+        self.session_version = int(data.get("session_version", 1))
+
+    def get_id(self) -> str:
+        """Retorna identificador composto (id:session_version) para permitir revogação imediata de sessões."""
+        return f"{self.id}:{self.session_version}"
 
     def tem_permissao(self, chave: str) -> bool:
         """Retorna True se o usuário for admin ou possuir a permissão especificada."""
@@ -152,11 +224,14 @@ class Usuario(UserMixin):
 
 
 @login_manager.user_loader
-def load_user(user_id: str):
-    """Callback do flask-login: recarrega o usuário pelo ID da sessão."""
+def load_user(session_id: str):
+    """Callback do flask-login: recarrega o usuário e valida a versão da sessão contra o banco."""
     try:
-        usuario = database.buscar_usuario_por_username_por_id(int(user_id))
-        if usuario:
+        uid_str, sep, ver_str = str(session_id).partition(":")
+        if not sep or not uid_str.isdigit() or not ver_str.isdigit():
+            return None
+        usuario = database.buscar_usuario_por_username_por_id(int(uid_str))
+        if usuario and int(usuario.get("session_version", 1)) == int(ver_str):
             return Usuario(usuario)
     except Exception:
         pass
@@ -166,11 +241,15 @@ def load_user(user_id: str):
 # ── Envio de E-mail de Recuperação de Senha (SMTP + Fallback Dev) ────────────
 
 def _montar_url_reset_senha(token: str) -> str:
-    """Constrói a URL absoluta para o link de redefinição de senha."""
+    """Constrói a URL absoluta para o link de redefinição de senha usando APP_BASE_URL (evita Host Header Injection)."""
     caminho = url_for("redefinir_senha_token", token=token)
     if config.APP_BASE_URL:
         return f"{config.APP_BASE_URL}{caminho}"
-    return url_for("redefinir_senha_token", token=token, _external=True)
+    if config.FLASK_DEBUG:
+        return url_for("redefinir_senha_token", token=token, _external=True)
+    raise RuntimeError(
+        "APP_BASE_URL não configurada em produção; recusando gerar link de recuperação a partir do cabeçalho Host."
+    )
 
 
 def _enviar_email_recuperacao_senha(
@@ -242,14 +321,19 @@ def _enviar_email_recuperacao_senha(
 """
 
     if not config.SMTP_HOST:
-        log.warning(
-            "========================================================================\n"
-            f"[MODO DEV / SMTP NÃO CONFIGURADO] Link de recuperação para '{username}' ({destinatario_email}):\n"
-            f"  -> {link_reset}\n"
-            "  Configure SMTP_HOST, SMTP_PORT, SMTP_USER e SMTP_PASSWORD no .env para envio real por e-mail.\n"
-            "========================================================================"
+        if config.FLASK_DEBUG:
+            log.warning(
+                "========================================================================\n"
+                f"[MODO DEV / SMTP NÃO CONFIGURADO] Link de recuperação para '{username}' ({destinatario_email}):\n"
+                f"  -> {link_reset}\n"
+                "  Configure SMTP_HOST, SMTP_PORT, SMTP_USER e SMTP_PASSWORD no .env para envio real por e-mail.\n"
+                "========================================================================"
+            )
+            return True
+        log.error(
+            f"SMTP_HOST não configurado em produção: e-mail de recuperação para '{username}' não enviado (link suprimido dos logs)."
         )
-        return True
+        return False
 
     msg = EmailMessage()
     msg["Subject"] = assunto
@@ -282,20 +366,33 @@ def _enviar_email_recuperacao_senha(
         return False
 
 
+_mail_executor: ThreadPoolExecutor | None = None
+_mail_executor_pid: int | None = None
+_mail_executor_lock = threading.Lock()
+
+
+def _obter_mail_executor() -> ThreadPoolExecutor:
+    """Pool limitado (max_workers=2) e fork-safe para envio assíncrono de e-mails SMTP."""
+    global _mail_executor, _mail_executor_pid
+    pid_atual = os.getpid()
+    if _mail_executor is None or _mail_executor_pid != pid_atual:
+        with _mail_executor_lock:
+            if _mail_executor is None or _mail_executor_pid != pid_atual:
+                _mail_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="reset-mail")
+                _mail_executor_pid = pid_atual
+    return _mail_executor
+
+
 def _disparar_email_recuperacao_async(dados_token: dict, link_reset: str) -> None:
-    """Envia o e-mail em background thread para evitar Timing Attack e não travar a requisição HTTP."""
-    threading.Thread(
-        target=_enviar_email_recuperacao_senha,
-        args=(
-            dados_token["email"],
-            dados_token["nome_completo"],
-            dados_token["username"],
-            link_reset,
-            dados_token["expira_minutos"],
-        ),
-        daemon=True,
-        name=f"reset-mail-{dados_token['username']}",
-    ).start()
+    """Envia o e-mail em pool limitado de threads para evitar Timing Attack e exaustão de threads sob flood."""
+    _obter_mail_executor().submit(
+        _enviar_email_recuperacao_senha,
+        dados_token["email"],
+        dados_token["nome_completo"],
+        dados_token["username"],
+        link_reset,
+        dados_token["expira_minutos"],
+    )
 
 
 # ── Rotas de Autenticação ────────────────────────────────────────────────────
@@ -316,7 +413,7 @@ def login():
         return render_template("login.html", erro=erro, sucesso=sucesso)
 
     try:
-        ip_cliente = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()) or request.remote_addr or "unknown"
+        ip_cliente = _obter_ip_cliente()
         username = (request.form.get("username") or "").strip()
         username_key = username.lower()
         senha = request.form.get("senha") or ""
@@ -375,7 +472,7 @@ def esqueci_senha():
             expira_minutos=config.RESET_TOKEN_EXPIRA_MINUTOS,
         )
 
-    ip_cliente = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()) or request.remote_addr or "unknown"
+    ip_cliente = _obter_ip_cliente()
     identificador = (request.form.get("identificador") or "").strip()
     ident_key = identificador.lower()
 
@@ -436,7 +533,7 @@ def redefinir_senha_token(token: str):
     if current_user.is_authenticated:
         return redirect(url_for("index"))
 
-    ip_cliente = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()) or request.remote_addr or "unknown"
+    ip_cliente = _obter_ip_cliente()
     chave_rl_ip = f"reset_token_ip:{ip_cliente}"
 
     if request.method == "GET":
@@ -562,6 +659,10 @@ def api_trocar_senha():
 
     try:
         database.trocar_senha(int(current_user.id), nova_senha)
+        usuario_atualizado = database.buscar_usuario_por_username_por_id(int(current_user.id))
+        if usuario_atualizado:
+            login_user(Usuario(usuario_atualizado), remember=False)
+            session.permanent = True
         _limpar_rate_limit(chave_rl)
         log.info(f"Senha alterada: {current_user.username}")
         return jsonify({"sucesso": True, "mensagem": "Senha alterada com sucesso!"})
@@ -724,6 +825,10 @@ def api_redefinir_senha_usuario(user_id: int):
 @admin_required
 def api_enviar_link_reset_usuario(user_id: int):
     """Gera e envia por e-mail um link de redefinição de senha para o usuário selecionado."""
+    chave_rl_admin_mail = f"admin_reset_mail:{current_user.id}"
+    if not _verificar_rate_limit(chave_rl_admin_mail, max_tentativas=5, janela_segundos=300):
+        return jsonify({"erro": "Muitos envios de recuperação em sequência. Aguarde alguns minutos."}), 429
+
     try:
         usuario = database.buscar_usuario_por_username_por_id(user_id)
         if not usuario:
@@ -731,7 +836,7 @@ def api_enviar_link_reset_usuario(user_id: int):
         if not usuario.get("email"):
             return jsonify({"erro": f"O usuário '{usuario['username']}' ainda não possui um e-mail cadastrado."}), 400
 
-        ip_cliente = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()) or request.remote_addr or "unknown"
+        ip_cliente = _obter_ip_cliente()
         dados_token = database.criar_token_recuperacao_senha(
             identificador=usuario["email"],
             ip_solicitante=ip_cliente,
@@ -1326,6 +1431,8 @@ def api_exportar_resumo_setor_pdf():
     negado = _negar_se_sem_permissao("relatorios_exportar", "exportar o resumo por setor em PDF")
     if negado:
         return negado
+    if not _verificar_rate_limit(f"export:{current_user.id}", max_tentativas=15, janela_segundos=60):
+        return jsonify({"erro": "Muitas exportações em sequência. Aguarde 1 minuto e tente novamente."}), 429
 
     ano = request.args.get("ano", type=int) or datetime.now().year
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1374,6 +1481,8 @@ def api_exportar_resumo_setor_csv():
     negado = _negar_se_sem_permissao("relatorios_exportar", "exportar o resumo por setor em CSV")
     if negado:
         return negado
+    if not _verificar_rate_limit(f"export:{current_user.id}", max_tentativas=15, janela_segundos=60):
+        return jsonify({"erro": "Muitas exportações em sequência. Aguarde 1 minuto e tente novamente."}), 429
 
     ano = request.args.get("ano", type=int) or datetime.now().year
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1483,6 +1592,8 @@ def api_exportar_pdf():
     negado = _negar_se_sem_permissao("relatorios_exportar", "exportar relatórios em PDF")
     if negado:
         return negado
+    if not _verificar_rate_limit(f"export:{current_user.id}", max_tentativas=15, janela_segundos=60):
+        return jsonify({"erro": "Muitas exportações em sequência. Aguarde 1 minuto e tente novamente."}), 429
 
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
@@ -1575,6 +1686,8 @@ def api_exportar_csv():
     negado = _negar_se_sem_permissao("relatorios_exportar", "exportar relatórios em CSV")
     if negado:
         return negado
+    if not _verificar_rate_limit(f"export:{current_user.id}", max_tentativas=15, janela_segundos=60):
+        return jsonify({"erro": "Muitas exportações em sequência. Aguarde 1 minuto e tente novamente."}), 429
 
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"

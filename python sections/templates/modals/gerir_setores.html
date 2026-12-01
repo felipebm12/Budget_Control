@@ -1,0 +1,36 @@
+<!-- ── Modal: Gerenciar Setores ────────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal-gerir-setores">
+  <div class="modal-card modal-card-lg" style="max-width: 920px;">
+    <div class="modal-header">
+      <h3>Gerenciamento de Setores (Departamentos)</h3>
+      <button class="btn-fechar" data-fechar="modal-gerir-setores">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="gestao-top-bar">
+        <input type="text" id="busca-setor-modal" class="busca-input" placeholder="Filtrar setores..." />
+        <button type="button" class="btn btn-primario" id="btn-abrir-novo-setor-inline">
+          + Novo Setor
+        </button>
+      </div>
+
+      <div class="tabela-gestao-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Setor</th>
+              <th>Descrição / Atribuição</th>
+              <th style="text-align:center;">Realiza Compras</th>
+              <th style="text-align:center;">Despesas</th>
+              <th>Total Gasto</th>
+              <th style="text-align:center; width: 90px;">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-setores-gestao"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-fechar="modal-gerir-setores">Fechar</button>
+    </div>
+  </div>
+</div>

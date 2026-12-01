@@ -1,0 +1,35 @@
+<!-- ── Modal: Gerenciar Categorias ─────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal-gerir-categorias">
+  <div class="modal-card modal-card-lg">
+    <div class="modal-header">
+      <h3>Gerenciamento de Categorias (Rubricas)</h3>
+      <button class="btn-fechar" data-fechar="modal-gerir-categorias">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="gestao-top-bar">
+        <input type="text" id="busca-categoria-modal" class="busca-input" placeholder="Filtrar categorias..." />
+        <button type="button" class="btn btn-primario" id="btn-abrir-nova-categoria-inline" style="background:#7c3aed; border-color:#7c3aed;">
+          + Nova Categoria
+        </button>
+      </div>
+
+      <div class="tabela-gestao-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Categoria</th>
+              <th>Descrição / Classificação</th>
+              <th style="text-align:center;">Despesas</th>
+              <th>Total Gasto</th>
+              <th style="text-align:center;">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-categorias-gestao"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-fechar="modal-gerir-categorias">Fechar</button>
+    </div>
+  </div>
+</div>

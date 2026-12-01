@@ -1,0 +1,229 @@
+/* ── Orçamento por Setor — Modal Específico ─────────────────────────── */
+.orc-setor-controles {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: .75rem;
+  margin-bottom: 1rem;
+}
+
+.orc-setor-controles label {
+  font-size: .8rem;
+  font-weight: 700;
+  color: var(--cinza-700);
+  margin-bottom: .25rem;
+}
+
+.orc-campo-setor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 200px;
+}
+
+.orc-campo-ano {
+  display: flex;
+  flex-direction: column;
+}
+
+.orc-campo-btn {
+  display: flex;
+  align-items: flex-end;
+}
+
+.btn-carregar-setor {
+  height: 38px;
+  padding: 0 1.25rem;
+  font-size: .85rem;
+  font-weight: 600;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  line-height: 1;
+}
+
+.orc-setor-select {
+  flex: 1;
+  min-width: 180px;
+  height: 38px;
+  box-sizing: border-box;
+}
+
+.orc-ano-input {
+  width: 90px;
+  height: 38px;
+  box-sizing: border-box;
+}
+
+.orc-grade-meses {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: .75rem;
+}
+
+.orc-mes-card {
+  background: var(--cinza-50);
+  border: 1px solid var(--cinza-200);
+  border-radius: 8px;
+  padding: .9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  transition: border-color .15s;
+}
+
+.orc-mes-card:hover {
+  border-color: var(--primaria);
+}
+
+.orc-mes-nome {
+  font-size: .78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  color: var(--cinza-600);
+}
+
+.orc-mes-input-row {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.orc-mes-input-row span {
+  font-size: .85rem;
+  font-weight: 600;
+  color: var(--cinza-700);
+  flex-shrink: 0;
+}
+
+.orc-mes-valor-input {
+  width: 100%;
+  padding: .38rem .55rem;
+  border: 1px solid var(--cinza-300);
+  border-radius: 6px;
+  font-size: .88rem;
+  font-weight: 600;
+  outline: none;
+  transition: border-color .2s;
+}
+
+.orc-mes-valor-input:focus {
+  border-color: var(--primaria);
+  box-shadow: 0 0 0 2px rgba(219,126,4,0.15);
+}
+
+.orc-mes-gasto {
+  font-size: .75rem;
+  color: var(--cinza-600);
+  display: flex;
+  justify-content: space-between;
+}
+
+.orc-mes-gasto strong {
+  color: var(--cinza-800);
+}
+
+.orc-mes-prog {
+  height: 5px;
+  background: var(--cinza-200);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.orc-mes-prog-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width .4s ease;
+}
+
+.orc-mes-salvo {
+  font-size: .72rem;
+  color: var(--verde-hover);
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity .3s;
+  text-align: right;
+}
+
+.orc-mes-salvo.visivel {
+  opacity: 1;
+}
+
+/* Resumo de setores na aba de orçamento */
+.orc-resumo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: .75rem;
+}
+
+.orc-resumo-card {
+  background: var(--branco);
+  border: 1px solid var(--cinza-200);
+  border-radius: 8px;
+  padding: .9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+
+.orc-resumo-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.orc-resumo-card-nome {
+  font-size: .88rem;
+  font-weight: 700;
+  color: var(--cinza-800);
+}
+
+.orc-resumo-valores {
+  display: flex;
+  justify-content: space-between;
+  font-size: .78rem;
+  color: var(--cinza-600);
+}
+
+.orc-resumo-valores strong {
+  color: var(--cinza-800);
+}
+
+/* Tabs do modal de orçamento */
+.orc-tabs {
+  display: flex;
+  border-bottom: 2px solid var(--cinza-200);
+  margin-bottom: 1rem;
+  gap: .25rem;
+}
+
+.orc-tab-btn {
+  padding: .5rem 1rem;
+  font-size: .84rem;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--cinza-600);
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  border-radius: 4px 4px 0 0;
+  transition: all .15s;
+}
+
+.orc-tab-btn.ativo {
+  color: var(--primaria);
+  border-bottom-color: var(--primaria);
+  background: var(--primaria-light);
+}
+
+.orc-tab-painel {
+  display: none;
+}
+
+.orc-tab-painel.ativo {
+  display: block;
+}

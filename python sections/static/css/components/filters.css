@@ -1,0 +1,237 @@
+/* ── Barra de Filtros Dinâmicos ─────────────────────────────────── */
+.toolbar-container {
+  max-width: 1280px;
+  margin: 1.25rem auto 0;
+  padding: 0 1rem;
+  width: 100%;
+}
+
+.toolbar {
+  background: var(--branco);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  box-shadow: var(--sombra);
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+}
+
+.toolbar-row-principal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.filtros-grupo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.campo-box {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.campo-box label {
+  font-size: .76rem;
+  font-weight: 500;
+  text-transform: capitalize;
+  color: var(--cinza-600);
+  letter-spacing: .4px;
+}
+
+.input-controle {
+  background: var(--cinza-100);
+  border: 1px solid var(--cinza-300);
+  border-radius: 6px;
+  padding: .38rem .65rem;
+  font-size: .74rem;
+  font-weight: 400;
+  color: var(--cinza-800);
+  outline: none;
+  transition: border-color .2s;
+}
+.input-controle:focus {
+  border-color: var(--primaria);
+  background: var(--branco);
+}
+
+select.input-controle {
+  cursor: pointer;
+  max-width: 180px;
+}
+
+/* Botão Toggle Filtros */
+.btn-toggle-filtros {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  background: var(--cinza-100);
+  border: 1px solid var(--cinza-300);
+  border-radius: 6px;
+  padding: .38rem .75rem;
+  font-size: .78rem;
+  font-weight: 600;
+  color: var(--cinza-700);
+  cursor: pointer;
+  transition: all .2s ease;
+  user-select: none;
+}
+.btn-toggle-filtros:hover {
+  background: var(--cinza-200);
+  color: var(--cinza-800);
+  border-color: var(--cinza-400);
+}
+.btn-toggle-filtros.aberto {
+  background: var(--primaria-light);
+  border-color: var(--primaria);
+  color: var(--primaria-hover);
+}
+.btn-toggle-filtros.com-filtro {
+  border-color: var(--primaria);
+  background: var(--primaria-light);
+  color: var(--primaria-hover);
+}
+.btn-toggle-filtros .seta-filtro {
+  transition: transform .2s ease;
+}
+.btn-toggle-filtros.aberto .seta-filtro {
+  transform: rotate(180deg);
+}
+
+.badge-filtro-ativo {
+  background: var(--primaria);
+  color: var(--branco);
+  font-size: .68rem;
+  font-weight: 700;
+  border-radius: 99px;
+  padding: .1rem .45rem;
+  line-height: 1;
+}
+
+/* Painel Gaveta de Filtros Avançados */
+.painel-filtros-avancados {
+  display: none;
+  background: var(--cinza-50);
+  border: 1px solid var(--cinza-200);
+  border-radius: 8px;
+  padding: .85rem 1rem;
+  margin-top: .35rem;
+  transition: all .25s ease;
+}
+.painel-filtros-avancados.aberto {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+}
+.painel-filtros-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .85rem;
+}
+.painel-filtros-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: .75rem;
+  color: var(--cinza-600);
+}
+.btn-limpar-filtros {
+  background: var(--branco);
+  border: 1px solid var(--cinza-300);
+  border-radius: 6px;
+  padding: .35rem .7rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--cinza-600);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  transition: all .15s ease;
+}
+.btn-limpar-filtros:hover {
+  background: var(--vermelho-bg);
+  border-color: var(--vermelho);
+  color: var(--vermelho);
+}
+
+/* Atalhos rápidos de data */
+.toolbar-row-atalhos {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  border-top: 1px solid var(--cinza-200);
+  padding-top: .75rem;
+}
+
+.presets-grupo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem;
+}
+
+.presets-label {
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--cinza-400);
+  text-transform: uppercase;
+  margin-right: .3rem;
+}
+
+.btn-preset {
+  background: var(--cinza-100);
+  border: 1px solid var(--cinza-200);
+  border-radius: 6px;
+  padding: .2rem .55rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--cinza-700);
+  cursor: pointer;
+  transition: all .15s;
+}
+.btn-preset:hover, .btn-preset.ativo {
+  background: var(--primaria-light);
+  border-color: var(--primaria);
+  color: var(--primaria-hover);
+}
+
+/* Toggle Visão */
+.view-toggle {
+  display: inline-flex;
+  background: var(--cinza-100);
+  padding: .2rem;
+  border-radius: 8px;
+  border: 1px solid var(--cinza-200);
+}
+
+.view-btn {
+  padding: .35rem .85rem;
+  font-size: .82rem;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--cinza-600);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all .2s ease;
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+
+.view-btn.ativo {
+  background: var(--branco);
+  color: var(--primaria);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+}

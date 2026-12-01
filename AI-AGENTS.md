@@ -18,12 +18,46 @@
 Em caso de dúvida sobre o comportamento atual ou esperado do sistema, consulte nesta ordem de prioridade:
 
 1. **Código-fonte e Scripts SQL** (`python sections/*.py`, `python sections/static/css/style.css`, `python sections/templates/*.html`, `DB scripts/*.sql`) — verdade absoluta do que roda em produção.
-2. **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** — limites de camadas, ciclo de requisições, modelo de dados e controles de segurança.
-3. **[`Product Requirements.md`](./Product%20Requirements.md)** — regras de negócio, escopo MVP vs. pós-MVP e critérios de aceite.
-4. **[`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)** — tokens visuais ativos, tipografia, componentes e acessibilidade.
-5. **[`README.md`](./README.md)** — visão geral, instruções de instalação e catálogo de endpoints.
+2. **[`TRD.md`](./TRD.md)** — requisitos técnicos formais, variáveis de ambiente, contratos da API REST, rate limits e headers de segurança.
+3. **[`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md)** — esquema completo das 10 tabelas, constraints, índices, triggers e regras de acesso (RLS + RBAC).
+4. **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** — limites de camadas, ciclo de requisições, grafo de dependências e resiliência.
+5. **[`Product Requirements.md`](./Product%20Requirements.md)** — regras de negócio, escopo MVP vs. pós-MVP e critérios de aceite.
+6. **[`USER-FLOW.md`](./USER-FLOW.md)** — jornadas completas do usuário, fluxos de autenticação, CRUDs e exportações.
+7. **[`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)** — tokens visuais ativos, tipografia, componentes e acessibilidade.
+8. **[`IMPLEMENTATION-PLAN.md`](./IMPLEMENTATION-PLAN.md)** — estado atual entregue e roadmap evolutivo faseado.
+9. **[`README.md`](./README.md)** — visão geral, instruções de instalação e catálogo de endpoints.
 
 > Sempre que uma alteração de código mudar rotas, regras de negócio, tokens visuais ou schema de banco, **atualize o documento correspondente na mesma entrega**.
+
+---
+
+## 2.1 Padrão de Código do Repositório
+
+- **Idioma e nomenclatura:** funções, variáveis de domínio, comentários, mensagens de UI/API e commits em **português brasileiro (`pt-BR`)** usando `snake_case` em Python/SQL e `kebab-case` em classes CSS e rotas HTTP.
+- **Separação estrita de camadas:**
+  - `config.py`: apenas leitura/validação fail-fast de `.env` e constantes; nunca importa módulos internos.
+  - `database.py`: única camada que escreve SQL (100% parametrizado com `%s` via `get_db_connection()`); nunca importa `app.py` ou `flask`.
+  - `app.py`: rotas Flask, validação de payload, CSRF/rate-limit/RBAC e serialização JSON; nunca executa SQL direto.
+  - `report.py` / `pdf_fonts.py`: geração de PDF com dados já prontos; sem acesso direto ao banco.
+- **Contrato de respostas HTTP/JSON:** erros retornam `{"erro": "mensagem clara em pt-BR"}` com código apropriado (`400`, `401`, `403`, `404`, `429`, `500`), nunca expondo stack traces.
+- **Validação e segurança em mutações:** toda rota `POST/PUT/DELETE` exige autenticação (`@login_required`), autorização (`@admin_required` ou `_negar_se_sem_permissao`), validação de tipos/limites (`_validar_valor_monetario`) e token CSRF (`X-CSRF-Token` / `_csrf_token`).
+- **Frontend Vanilla enxuto:** HTML5 semântico + CSS3 em `python sections/static/css/style.css` (respeitando o bloco final de refinamento visual) + JavaScript Vanilla com `fetch`, `SweetAlert2` e `tabular-nums` em valores financeiros.
+
+---
+
+## 2.2 O que a IA NUNCA Pode Mexer (Áreas Intocáveis)
+
+Sem autorização **explícita e nominal** do usuário, agentes de IA **NUNCA** podem:
+
+1. **Segredos e arquivos de ambiente:** nunca ler, imprimir, commitar ou alterar `python sections/.env`, chaves `SECRET_KEY`, senhas SMTP ou credenciais do Supabase.
+2. **Controles de segurança já endurecidos:**
+   - Não remover nem enfraquecer `DB scripts/security_hardening_rls.sql` ou desativar `ROW LEVEL SECURITY` em nenhuma tabela.
+   - Não remover validação CSRF dupla (`Origin`/`Referer` + `_csrf_token`/`X-CSRF-Token`), `ProxyFix`, rate limiting, `bcrypt` (cost 12), `session_version`, `sslmode="require"` ou headers `CSP`/`HSTS`/`X-Frame-Options`.
+   - Não remover as travas de proteção do último administrador ativo nem de auto-exclusão/auto-bloqueio.
+3. **Migrações SQL já aplicadas em produção:** nunca reescrever de forma destrutiva (`DROP TABLE`, `DROP COLUMN`, `TRUNCATE`) scripts existentes em `DB scripts/` (`migrationwithupdates.sql`, `add_usuarios.sql`, `security_hardening_rls.sql`); crie sempre uma nova migração idempotente e retrocompatível.
+4. **Licenças e assets de terceiros:** não alterar `python sections/fonts/OFL.txt` nem substituir as bibliotecas locais (`sweetalert2.all.min.js`, `html2canvas.min.js`) por scripts externos que violem a `Content-Security-Policy` (`script-src 'self'`).
+5. **Stack base:** não introduzir frameworks pesados de frontend (React, Vue, Tailwind, Bootstrap, jQuery) nem novas dependências em `requirements.txt` sem aprovação prévia.
+6. **Artefatos de runtime:** nunca commitar arquivos gerados em `Exportações/`, `Logs/` ou `__pycache__/`.
 
 ---
 
@@ -35,8 +69,9 @@ Em caso de dúvida sobre o comportamento atual ou esperado do sistema, consulte 
    - Queries SQL e lógica de persistência → `python sections/database.py` (e migração em `DB scripts/` quando aplicável).
    - Rotas HTTP, validação de entrada, auth/permissões e serialização → `python sections/app.py`.
    - Geração de PDF → `python sections/report.py` e `python sections/pdf_fonts.py`.
-   - Estilos → `python sections/static/css/style.css` (respeitando o bloco de refinamento visual no final do arquivo).
-   - Interface → `python sections/templates/*.html`.
+   - Estilos → `python sections/static/css/` (manifesto `style.css` + módulos `base/`, `layout/`, `components/` e `pages/auth.css`, respeitando `base/refinamento.css` no final da cascata).
+   - Scripts → `python sections/static/js/app/` (`core.js`, `utils.js`, `dashboard.js`, `entidades.js`, `filtros-export.js`, `despesas-modal.js`, `orcamento.js`, `usuarios.js`, `init.js`) + bibliotecas locais em `static/js/`.
+   - Interface → `python sections/templates/` (`index.html`, `login.html`, `redefinir_senha.html` + `layouts/base.html`, `partials/` e `modals/`).
 4. **Validar:** execute o checklist da Seção 5 antes de finalizar.
 5. **Reportar com clareza:** resuma o que mudou, quais arquivos foram tocados, o que foi validado e eventuais pré-requisitos (como rodar um script SQL ou configurar uma variável no `.env`).
 
@@ -60,7 +95,7 @@ Em caso de dúvida sobre o comportamento atual ou esperado do sistema, consulte 
 - **Nunca** expor stack traces, credenciais, tokens ou conteúdo de `.env` em respostas HTTP, logs ou commits.
 - **Nunca** introduzir frameworks pesados de frontend (React, Tailwind, Bootstrap, jQuery) ou novas dependências Python sem aprovação explícita — o projeto é intencionalmente enxuto em Vanilla JS e CSS modular.
 - **Nunca** desabilitar ou enfraquecer proteções existentes (CSRF `before_request`, rate limiting, `bcrypt`, `sslmode="require"`, headers de segurança, travas do último admin).
-- **Nunca** editar apenas o `:root` das linhas 4–32 de `style.css` esperando alterar cores em produção, pois o bloco `:root` da linha 1316 sobrescreve esses valores.
+- **Nunca** editar apenas o `:root` de `static/css/base/tokens.css` esperando alterar cores em produção, pois `static/css/base/refinamento.css` (último import de `style.css`) sobrescreve esses valores.
 - **Nunca** retornar mensagens que revelem se um usuário/e-mail existe em fluxos públicos (`/login`, `/esqueci-senha`).
 
 ---

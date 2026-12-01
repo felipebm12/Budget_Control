@@ -1,208 +1,15 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Recuperação de Senha — Controle de Despesas</title>
-  <link rel="icon" type="image/png" href="{{ url_for('favicon') }}" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
-  <style>
-    body.login-page {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-      background: var(--primaria);
-      padding: 1rem;
-    }
+{% extends "layouts/base.html" %}
 
-    .login-card {
-      background: #ffffff;
-      border-radius: 16px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0,0,0,0.2);
-      padding: 2.6rem 2.4rem 2.1rem;
-      width: 100%;
-      max-width: 430px;
-      animation: fadeInUp 0.35s ease;
-    }
+{% block title %}Recuperação de Senha — Controle de Despesas{% endblock %}
 
-    @keyframes fadeInUp {
-      from { opacity: 0; transform: translateY(20px); }
-      to   { opacity: 1; transform: translateY(0); }
-    }
+{% block styles %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/auth.css') }}" />
+{% endblock %}
 
-    .login-brand {
-      display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      margin-bottom: 1.4rem;
-    }
+{% block body_attrs %} class="login-page"{% endblock %}
 
-    .login-brand-icon {
-      width: 44px;
-      height: 44px;
-      background: var(--primaria);
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      flex-shrink: 0;
-    }
-
-    .login-brand-texto h1 {
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: var(--primaria);
-      line-height: 1.15;
-    }
-
-    .login-brand-texto p {
-      font-size: 0.78rem;
-      color: var(--cinza-400);
-      margin-top: 2px;
-    }
-
-    .reset-descricao {
-      font-size: 0.85rem;
-      color: var(--cinza-600);
-      line-height: 1.5;
-      margin-bottom: 1.25rem;
-    }
-
-    .login-form-grupo {
-      margin-bottom: 1.1rem;
-    }
-
-    .login-form-grupo label {
-      display: block;
-      font-size: 0.8rem;
-      font-weight: 600;
-      color: var(--cinza-700);
-      margin-bottom: 0.4rem;
-      letter-spacing: 0.02em;
-    }
-
-    .login-input-wrap {
-      position: relative;
-    }
-
-    .login-input-wrap input {
-      width: 100%;
-      padding: 0.65rem 0.9rem;
-      border: 1.5px solid var(--cinza-200);
-      border-radius: 8px;
-      font-size: 0.95rem;
-      color: var(--cinza-800);
-      background: var(--cinza-50);
-      outline: none;
-      transition: border-color 0.18s, box-shadow 0.18s;
-      box-sizing: border-box;
-    }
-
-    .login-input-wrap input:focus {
-      border-color: var(--primaria);
-      background: #ffffff;
-      box-shadow: 0 0 0 3px rgba(5, 3, 0, 0.1);
-    }
-
-    .login-erro {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.5rem;
-      background: var(--vermelho-bg);
-      color: var(--vermelho);
-      border: 1px solid #fca5a5;
-      border-radius: 8px;
-      padding: 0.65rem 0.85rem;
-      font-size: 0.84rem;
-      font-weight: 500;
-      margin-bottom: 1.1rem;
-      line-height: 1.45;
-    }
-
-    .login-sucesso {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.55rem;
-      background: #ecfdf5;
-      color: #047857;
-      border: 1px solid #6ee7b7;
-      border-radius: 8px;
-      padding: 0.75rem 0.9rem;
-      font-size: 0.84rem;
-      font-weight: 500;
-      margin-bottom: 1.2rem;
-      line-height: 1.5;
-    }
-
-    .login-erro svg,
-    .login-sucesso svg {
-      flex-shrink: 0;
-      margin-top: 2px;
-    }
-
-    .btn-login {
-      width: 100%;
-      padding: 0.75rem;
-      background: var(--primaria);
-      color: #ffffff;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: background 0.18s, transform 0.1s;
-      margin-top: 0.3rem;
-      display: inline-block;
-      text-align: center;
-      text-decoration: none;
-      box-sizing: border-box;
-    }
-
-    .btn-login:hover {
-      background: var(--primaria-hover);
-    }
-
-    .btn-login:disabled {
-      opacity: 0.7;
-      cursor: not-allowed;
-    }
-
-    .login-footer {
-      text-align: center;
-      margin-top: 1.35rem;
-      font-size: 0.8rem;
-      color: var(--cinza-500);
-    }
-
-    .login-footer a {
-      color: var(--primaria);
-      font-weight: 600;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
-    }
-
-    .login-footer a:hover {
-      text-decoration: underline;
-    }
-
-    .user-chip {
-      background: var(--cinza-100);
-      border: 1px solid var(--cinza-200);
-      border-radius: 8px;
-      padding: 0.55rem 0.8rem;
-      font-size: 0.82rem;
-      color: var(--cinza-700);
-      margin-bottom: 1.1rem;
-    }
-  </style>
-</head>
-<body class="login-page">
-
-  <div class="login-card">
+{% block content %}
+  <div class="login-card login-card--recovery">
     <div class="login-brand">
       <div class="login-brand-icon">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -252,6 +59,7 @@
       </p>
 
       <form method="POST" action="{{ url_for('esqueci_senha') }}" id="form-solicitar">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
           <label for="identificador">E-mail ou Usuário</label>
           <div class="login-input-wrap">
@@ -277,6 +85,7 @@
       {% endif %}
 
       <form method="POST" action="{{ url_for('redefinir_senha_token', token=token) }}" id="form-redefinir">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
           <label for="nova_senha">Nova Senha (mínimo 8 caracteres)</label>
           <div class="login-input-wrap">
@@ -328,7 +137,9 @@
       </a>
     </div>
   </div>
+{% endblock %}
 
+{% block scripts %}
   <script>
     const form = document.getElementById('form-solicitar') || document.getElementById('form-redefinir');
     if (form) {
@@ -341,5 +152,4 @@
       });
     }
   </script>
-</body>
-</html>
+{% endblock %}

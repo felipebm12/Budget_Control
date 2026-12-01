@@ -22,13 +22,15 @@ CREATE TABLE IF NOT EXISTS usuarios (
                     CHECK (tipo IN ('admin', 'usuario')),
     ativo           boolean      NOT NULL DEFAULT true,
     permissoes      jsonb        NOT NULL DEFAULT '{}'::jsonb,
+    session_version integer      NOT NULL DEFAULT 1,
     criado_em       timestamptz  NOT NULL DEFAULT now(),
     ultimo_acesso   timestamptz
 );
 
--- Garante as colunas de permissões e e-mail caso a tabela já tenha sido criada anteriormente
+-- Garante as colunas de permissões, e-mail e versão de sessão caso a tabela já exista
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes jsonb NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email varchar(255);
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 1;
 
 -- Índices para busca rápida por username e unicidade de e-mail
 CREATE INDEX IF NOT EXISTS idx_usuarios_username ON usuarios (username);
@@ -52,22 +54,28 @@ CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_hash ON tokens_recuperacao_sen
 CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_usuario ON tokens_recuperacao_senha (usuario_id);
 
 -- ============================================================
--- 2. USUÁRIO ADMIN INICIAL
--- Senha: Admin@2026  (hash bcrypt rounds=12)
--- IMPORTANTE: Troque a senha após o primeiro acesso!
+-- 2. ROW LEVEL SECURITY (SEGURANÇA SUPABASE)
+-- Bloqueia acesso via API pública (PostgREST / anon key).
 -- ============================================================
 
-INSERT INTO usuarios (username, senha_hash, nome_completo, tipo)
-VALUES (
-    'admin',
-    '$2b$12$TSRXe0YOedg7P3hEyYPT..opCzIbv2A8d1ahBhCXwJ1kK.3bDLihS',
-    'Administrador',
-    'admin'
-)
-ON CONFLICT (username) DO NOTHING;
+ALTER TABLE usuarios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tokens_recuperacao_senha ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
--- 3. VERIFICAÇÃO
+-- 3. USUÁRIO ADMIN INICIAL (SEM SENHA FIXA NO REPOSITÓRIO)
+-- ============================================================
+-- Por segurança, nenhuma senha padrão é inserida neste script.
+-- Crie o administrador inicial definindo uma senha forte via CLI:
+--   1. Insira o registro inativo (opcional) ou use o script CLI:
+--      cd "python sections" && python reset_senha.py --usuario admin
+--   (Substitua '<HASH_BCRYPT_GERADO_LOCALMENTE>' caso queira criar via SQL.)
+--
+-- INSERT INTO usuarios (username, senha_hash, nome_completo, tipo, ativo)
+-- VALUES ('admin', '<HASH_BCRYPT_GERADO_LOCALMENTE>', 'Administrador', 'admin', true)
+-- ON CONFLICT (username) DO NOTHING;
+
+-- ============================================================
+-- 4. VERIFICAÇÃO
 -- ============================================================
 
 SELECT

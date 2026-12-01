@@ -1,0 +1,71 @@
+<!-- ── Modal: Editar Despesa ───────────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal-editar-despesa">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Editar Lançamento de Despesa</h3>
+      <button class="btn-fechar" data-fechar="modal-editar-despesa">&times;</button>
+    </div>
+    <form id="form-editar-despesa">
+      <input type="hidden" id="edit-desp-id" />
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="edit-desp-descricao">Descrição da Despesa *</label>
+          <input type="text" id="edit-desp-descricao" class="form-control" required />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="edit-desp-valor">Valor (R$) *</label>
+            <input type="text" inputmode="numeric" autocomplete="off" id="edit-desp-valor" class="form-control" placeholder="0,00" value="0,00" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-desp-data">Data da Compra *</label>
+            <input type="date" id="edit-desp-data" class="form-control" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="edit-desp-setor">Setor Responsável *</label>
+            <select id="edit-desp-setor" class="form-control" required>
+              <option value="">Selecione o setor...</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-desp-setor-destino">Setor de Destino *</label>
+            <select id="edit-desp-setor-destino" class="form-control" required>
+              <option value="">Selecione o setor...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="edit-desp-fornecedor">Fornecedor *</label>
+            <select id="edit-desp-fornecedor" class="form-control" required>
+              <option value="">Selecione o fornecedor...</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="edit-desp-categoria">Categoria *</label>
+            <select id="edit-desp-categoria" class="form-control" required>
+              <option value="">Selecione a categoria...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label for="edit-desp-destino">Destino / Finalidade</label>
+            <small id="edit-desp-destino-contador" style="font-size:0.74rem; color:var(--cinza-400);">0/500</small>
+          </div>
+          <textarea id="edit-desp-destino" class="form-control" rows="2" maxlength="500" placeholder="Ex: Sede, Filial SP, Projeto Web, Frota..." style="resize:vertical; min-height:56px;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-fechar="modal-editar-despesa">Cancelar</button>
+        <button type="submit" class="btn btn-cadastrar-despesa" id="btn-salvar-edicao-despesa">Salvar Alterações</button>
+      </div>
+    </form>
+  </div>
+</div>

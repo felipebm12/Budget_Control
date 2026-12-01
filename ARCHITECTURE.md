@@ -59,8 +59,8 @@ Budget_Control/
     ├── main.py                    # CLI para geração de relatórios PDF
     ├── reset_senha.py             # CLI para redefinição emergencial de senha
     ├── gerar_documentacao.py      # Gerador de documentação DOCX/PDF
-    ├── static/                    # CSS modular e JS locais (SweetAlert2, html2canvas)
-    ├── templates/                 # index.html, login.html, redefinir_senha.html
+    ├── static/                    # CSS modular (style.css -> base/, layout/, components/, pages/) e JS modular (js/app/ + libs locais)
+    ├── templates/                 # index.html, login.html, redefinir_senha.html + layouts/, partials/, modals/
     └── fonts/                     # GoogleSans-Regular.ttf, GoogleSans-Bold.ttf
 ```
 
@@ -79,7 +79,7 @@ sequenceDiagram
 
     C->>B: HTTP Request (GET/POST/PUT/DELETE)
     B->>B: Valida Origin/Referer em mutações (CSRF)
-    B->>A: load_user(id) (Cache TTL 60s -> fallback DB)
+    B->>A: load_user(id:session_version) (USER_CACHE_TTL, padrão 0 -> DB)
     A->>A: @login_required / @admin_required / tem_permissao()
     A->>H: Executa lógica e valida payload
     H->>D: Chama função de domínio
@@ -92,7 +92,7 @@ sequenceDiagram
 
 ### Detalhes do Ciclo
 1. **`before_request` (`_proteger_csrf_mesma_origem`):** para `POST`, `PUT`, `DELETE` e `PATCH`, compara `Origin` ou `Referer` contra `request.host` e `X-Forwarded-Host`. Bloqueia requisições cross-origin com HTTP `403`.
-2. **Autenticação e Sessão:** `Flask-Login` invoca `load_user(user_id)`, que consulta primeiro `_user_cache` em memória (TTL de `60s`, invalidado em alterações de usuário/permissões) antes de ir ao banco.
+2. **Autenticação e Sessão:** `Flask-Login` invoca `load_user(session_id)` validando `id` e `session_version`, com cache opcional configurável por `USER_CACHE_TTL` (padrão `0` em produção para consistência imediata entre workers Gunicorn, invalidado via `invalidar_cache_usuario`).
 3. **Autorização:** rotas protegem acesso via `@login_required`, `@admin_required` e verificações explícitas `current_user.tem_permissao("<chave>")`.
 4. **Camada de Dados:** `database.py` obtém conexão via `get_db_connection()` (autocommit habilitado por padrão para reduzir roundtrips remotos em leituras; transações explícitas quando há operações em lote).
 5. **`after_request` (`_aplicar_headers_seguranca`):** injeta cabeçalhos de segurança (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) e define `Cache-Control` (`immutable` de 7 dias para `/static/`, `/fonts/` e `/favicon.ico`; `no-store` para `/api/` e páginas autenticadas/auth).
@@ -162,14 +162,15 @@ reset_senha.py ──▶ database.py ──▶ config.py
 | Vetor / Requisito | Controle Implementado |
 |---|---|
 | **Senhas** | Hash `bcrypt` (cost 12); mínimo de 8 caracteres; dummy hash constante (`_DUMMY_BCRYPT_HASH`) para mitigar enumeração via *Timing Attack*. |
-| **Força Bruta** | Rate limiting em memória thread-safe (`_verificar_rate_limit`) no login e na solicitação de recuperação de senha, com limpeza automática de buckets expirados. |
-| **Recuperação de Senha** | Token de 256 bits (`secrets.token_urlsafe(32)`), persistido apenas como hash **SHA-256**, uso único, expiração padrão de 30 min e resposta genérica anti-enumeração. |
-| **Sessões** | `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"`, `SESSION_COOKIE_SECURE` configurável por env, expiração de 8 horas. |
-| **CSRF** | Validação same-origin de `Origin`/`Referer` em `before_request` para todos os métodos de mutação. |
+| **Força Bruta e Flood** | `ProxyFix` (`TRUSTED_PROXY_COUNT`) contra spoof de `X-Forwarded-For`, rate limiting em memória com teto de chaves no login, recuperação de senha, envio de e-mail por admin, exportações PDF/CSV e limite global em `/api/*`, além de `ThreadPoolExecutor(max_workers=2)` para envios SMTP. |
+| **Recuperação de Senha** | Token de 256 bits (`secrets.token_urlsafe(32)`), persistido apenas como hash **SHA-256**, uso único, expiração padrão de 30 min, resposta genérica anti-enumeração, `APP_BASE_URL` obrigatória em produção (contra Host Header Injection) e supressão de token nos logs fora de `FLASK_DEBUG`. |
+| **Sessões** | `SECRET_KEY` obrigatória (≥ 32 chars) em produção, `SESSION_COOKIE_HTTPONLY=True`, `SESSION_COOKIE_SAMESITE="Lax"`, `SESSION_COOKIE_SECURE=True` por padrão em produção, `session_version` para revogação imediata ao trocar/redefinir senha ou alterar permissões, e `USER_CACHE_TTL=0` por padrão para consistência entre workers Gunicorn. |
+| **CSRF** | Token CSRF por sessão (`_csrf_token` em formulários e header `X-CSRF-Token` automático no `fetch`) validado com `hmac.compare_digest` + validação estrita same-origin (`Origin`/`Referer` vs. `request.host`). |
+| **Banco de Dados (RLS)** | Migração `DB scripts/security_hardening_rls.sql` ativando Row Level Security em todas as 10 tabelas do schema `public` para bloquear acesso via API pública do Supabase. |
 | **Open Redirect** | `_url_redirecionamento_segura` restringe o parâmetro `next` a caminhos relativos locais sem `scheme`/`netloc`. |
 | **SQL Injection** | 100% das queries em `database.py` utilizam placeholders parametrizados (`%s`) do `psycopg2`. |
 | **XSS / XML / CSV Injection** | Escape HTML no e-mail (`html.escape`), escape XML no ReportLab (`_esc`), sanitização de células CSV (`_sanitizar_celula_csv` neutralizando prefixos `=`, `+`, `-`, `@`). |
-| **Headers HTTP** | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`. |
+| **Headers HTTP** | `Content-Security-Policy` (`default-src 'self'`, `connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`), `Strict-Transport-Security` (HSTS 1 ano em produção), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` e `Vary: Cookie`. |
 | **Autorização (RBAC)** | `@admin_required` para gestão de usuários e ações críticas; 8 permissões granulares em `jsonb` normalizadas por `normalizar_permissoes()`. |
 
 ---

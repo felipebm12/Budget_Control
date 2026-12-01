@@ -1,0 +1,70 @@
+<!-- ── Modal: Cadastrar Nova Despesa ────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal-despesa">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3>Cadastrar Nova Despesa</h3>
+      <button class="btn-fechar" data-fechar="modal-despesa">&times;</button>
+    </div>
+    <form id="form-despesa">
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="desp-descricao">Descrição da Despesa *</label>
+          <input type="text" id="desp-descricao" class="form-control" placeholder="Ex: Licença de Software, Suprimentos de Escritório, Manutenção..." required />
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="desp-valor">Valor (R$) *</label>
+            <input type="text" inputmode="numeric" autocomplete="off" id="desp-valor" class="form-control" placeholder="0,00" value="0,00" required />
+          </div>
+          <div class="form-group">
+            <label for="desp-data">Data da Compra *</label>
+            <input type="date" id="desp-data" class="form-control" required />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="desp-setor">Setor Responsável *</label>
+            <select id="desp-setor" class="form-control" required>
+              <option value="">Selecione o setor...</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="desp-setor-destino">Setor de Destino *</label>
+            <select id="desp-setor-destino" class="form-control" required>
+              <option value="">Selecione o setor...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="desp-fornecedor">Fornecedor *</label>
+            <select id="desp-fornecedor" class="form-control" required>
+              <option value="">Selecione o fornecedor...</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="desp-categoria">Categoria *</label>
+            <select id="desp-categoria" class="form-control" required>
+              <option value="">Selecione a categoria...</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label for="desp-destino">Destino / Finalidade</label>
+            <small id="desp-destino-contador" style="font-size:0.74rem; color:var(--cinza-400);">0/500</small>
+          </div>
+          <textarea id="desp-destino" class="form-control" rows="2" maxlength="500" placeholder="Ex: Sede, Filial SP, Projeto Web, Frota..." style="resize:vertical; min-height:56px;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline" data-fechar="modal-despesa">Cancelar</button>
+        <button type="submit" class="btn btn-cadastrar-despesa" id="btn-salvar-despesa">Gravar Despesa</button>
+      </div>
+    </form>
+  </div>
+</div>

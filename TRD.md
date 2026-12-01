@@ -1,0 +1,219 @@
+# Technical Requirements Document (TRD) — BudgetControl SaaS
+
+> **Produto:** BudgetControl SaaS  
+> **Versão de referência:** v1.53  
+> **Código-fonte:** `python sections/`  
+> **Migrações SQL:** `DB scripts/`  
+> **Documentos complementares:** [`Product Requirements.md`](./Product%20Requirements.md) | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | [`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md) | [`USER-FLOW.md`](./USER-FLOW.md) | [`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)
+
+---
+
+## 1. Objetivo Técnico
+
+Este documento formaliza os **requisitos técnicos, contratos de interface, configurações de ambiente, controles de segurança, limites operacionais e critérios de implantação** do **BudgetControl SaaS**, servindo como referência objetiva para engenharia, auditoria técnica e agentes de IA.
+
+---
+
+## 2. Stack e Dependências Fixadas
+
+### 2.1 Runtime e Backend (`python sections/requirements.txt`)
+
+| Componente | Versão / Faixa | Finalidade |
+|---|---|---|
+| **Python** | `>= 3.10` | Runtime da aplicação web, camada de dados e CLIs |
+| **Flask** | `>= 3.1.0, < 4.0.0` | Framework web HTTP, templates Jinja2 e API REST |
+| **Flask-Login** | `>= 0.6.3, < 1.0.0` | Gestão de sessão autenticada e controle de acesso |
+| **Gunicorn** | `>= 23.0.0, < 24.0.0` | Servidor WSGI multi-worker para produção |
+| **psycopg2-binary** | `>= 2.9.9, < 3.0.0` | Driver PostgreSQL e `ThreadedConnectionPool` |
+| **bcrypt** | `>= 4.2.0, < 5.0.0` | Hash adaptativo de senhas (cost `12`) |
+| **ReportLab** | `>= 4.2.0, < 5.0.0` | Motor de geração de relatórios PDF corporativos |
+| **python-dotenv** | `>= 1.0.1, < 2.0.0` | Carregamento de variáveis de ambiente via `.env` |
+
+### 2.2 Banco de Dados e Frontend
+
+| Camada | Tecnologia | Observação Técnica |
+|---|---|---|
+| **Banco de Dados** | PostgreSQL (Supabase) | Conexão obrigatória via TLS (`sslmode="require"`), compatível com Session/Transaction Pooler |
+| **Frontend** | HTML5 + CSS3 + JavaScript Vanilla | Sem frameworks SPA pesados; comunicação assíncrona via `fetch` com header `X-CSRF-Token` |
+| **UI Auxiliar** | SweetAlert2 + `html2canvas` | Servidos localmente em `python sections/static/js/` (com fallback) |
+| **Tipografia** | Google Sans (`Regular` / `Bold`) | Auto-hospedada em `python sections/fonts/` (Web e ReportLab) |
+
+---
+
+## 3. Variáveis de Ambiente e Configuração (`python sections/config.py`)
+
+O módulo `config.py` aplica **validação fail-fast** na inicialização: a ausência de variáveis obrigatórias encerra o processo com código `1`.
+
+### 3.1 Variáveis Obrigatórias
+
+| Variável | Exemplo | Regra de Validação |
+|---|---|---|
+| `DB_HOST` | `aws-1-sa-east-1.pooler.supabase.com` | Obrigatória (fail-fast) |
+| `DB_NAME` | `postgres` | Obrigatória (fail-fast) |
+| `DB_USER` | `postgres.seu_projeto` | Obrigatória (fail-fast) |
+| `DB_PASSWORD` | `***` | Obrigatória (fail-fast) |
+| `SECRET_KEY` | `<hex 64 chars>` | Obrigatória em produção (`FLASK_DEBUG=0`) com mínimo de **32 caracteres**. Em debug, gera chave efêmera caso omitida. |
+
+### 3.2 Variáveis Opcionais / Operacionais
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `DB_PORT` | `5432` | Porta PostgreSQL (`6543` para Supabase Pooler) |
+| `FLASK_DEBUG` | `0` | Modo desenvolvimento (`1`/`true`/`yes`) |
+| `FLASK_PORT` | `5000` | Porta local ao executar `python app.py` |
+| `SESSION_COOKIE_SECURE` | `1` (prod) / `0` (debug) | Restringe cookie de sessão a HTTPS |
+| `TRUSTED_PROXY_COUNT` | `1` | Quantidade de proxies reversos confiáveis no `ProxyFix` (`x_for`, `x_proto`, `x_host`) |
+| `USER_CACHE_TTL` | `0` | TTL em segundos do cache de `load_user` (`0` = desabilitado para consistência entre workers Gunicorn) |
+| `APP_BASE_URL` | `""` | URL pública base (ex.: `https://app.seudominio.com`); recomendada/obrigatória em produção para evitar *Host Header Injection* em links de reset |
+| `RESET_TOKEN_EXPIRA_MINUTOS` | `30` | Validade do Magic Link de recuperação de senha |
+| `SMTP_HOST` | `""` | Servidor SMTP para envio de e-mail (se vazio em dev, link é exibido no log) |
+| `SMTP_PORT` | `587` | Porta SMTP |
+| `SMTP_USER` | `""` | Usuário SMTP |
+| `SMTP_PASSWORD` | `""` | Senha ou App Password SMTP |
+| `SMTP_FROM` | `SMTP_USER` ou `no-reply@budgetcontrol.local` | Remetente dos e-mails |
+| `SMTP_USE_TLS` | `1` | Habilita `STARTTLS` |
+| `SMTP_USE_SSL` | `0` | Habilita `SMTP_SSL` |
+
+---
+
+## 4. Especificação da API REST e Rotas Web
+
+Todas as rotas `/api/*` retornam JSON (`application/json`), exceto os endpoints de exportação (`application/pdf` e `text/csv; charset=utf-8`). Erros padronizados seguem o formato `{"erro": "mensagem clara"}`.
+
+### 4.1 Autenticação, Sessão e Assets
+
+| Método | Rota | Acesso | Função |
+|---|---|---|---|
+| `GET` | `/` | `@login_required` | Renderiza o dashboard principal (`index.html`) |
+| `GET`, `POST` | `/login` | Público | Autenticação de usuário (rate limit: 10/min por IP, 6/min por username) |
+| `GET`, `POST` | `/logout` | `@login_required` | Encerra sessão e redireciona para `/login` |
+| `GET`, `POST` | `/esqueci-senha` | Público | Solicita Magic Link de recuperação (resposta genérica anti-enumeração) |
+| `GET`, `POST` | `/redefinir-senha/<token>` | Público | Valida token SHA-256 de uso único e atualiza senha (`>= 8` chars) |
+| `POST` | `/api/trocar-senha` | `@login_required` | Troca de senha do usuário autenticado (exige senha atual + nova `>= 8` chars) |
+| `GET` | `/favicon.ico` | Público | Serve ícone da aplicação (cache `7 dias, immutable`) |
+| `GET` | `/fonts/<nome_arquivo>` | Público | Serve arquivos de fonte Google Sans (cache `7 dias, immutable`) |
+
+### 4.2 Gestão de Usuários (Exclusivo Administrador)
+
+Todas exigem `@login_required` + `@admin_required`.
+
+| Método | Rota | Descrição / Regras Técnicas |
+|---|---|---|
+| `GET` | `/api/usuarios` | Lista todos os usuários (sem expor `senha_hash`) |
+| `POST` | `/api/usuarios` | Cria usuário (`username`, `email` único obrigatório, `senha >= 8`, `nome_completo`, `tipo`, `permissoes`) |
+| `PUT` | `/api/usuarios/<id>` | Atualiza dados/status/tipo (bloqueia auto-bloqueio e remoção do último admin ativo; incrementa `session_version`) |
+| `PUT` | `/api/usuarios/<id>/permissoes` | Atualiza objeto `jsonb` normalizado das 8 permissões granulares e incrementa `session_version` |
+| `PUT` | `/api/usuarios/<id>/senha` | Redefinição manual de senha pelo admin (`>= 8` chars) + revogação de sessões ativas |
+| `POST` | `/api/usuarios/<id>/enviar-link-reset` | Gera Magic Link e dispara e-mail assíncrono via `ThreadPoolExecutor(max_workers=2)` (rate limit: 5/5min) |
+| `DELETE` | `/api/usuarios/<id>` | Exclui usuário (bloqueia auto-exclusão e exclusão do último admin ativo) |
+
+### 4.3 Dashboard, Despesas e Cadastros Auxiliares
+
+| Método | Rota | Permissão Exigida | Parâmetros / Payload Principal |
+|---|---|---|---|
+| `GET` | `/api/listas-auxiliares` | Autenticado | Retorna `{anos, setores, fornecedores, categorias}` em uma chamada |
+| `GET` | `/api/dados` | Autenticado | Query: `data_inicio`, `data_fim`, `setor_id`, `setor_destino_id`, `fornecedor_id`, `categoria_id` |
+| `GET` | `/api/despesas` | Autenticado | Mesmos filtros de `/api/dados`; retorna lista analítica de lançamentos |
+| `POST` | `/api/despesas` | `despesas_criar` | JSON: `descricao`, `valor` (`> 0` e `<= 999999999.99`), `data_compra`, `setor_id`, `fornecedor_id`, `categoria_id`, `destino` (`<= 500`), `setor_destino_id` |
+| `PUT` | `/api/despesas/<id>` | `despesas_editar` | Mesmo payload de `POST /api/despesas` |
+| `DELETE` | `/api/despesas/<id>` | `despesas_excluir` | Exclui lançamento individual (auditado por trigger) |
+| `DELETE` | `/api/despesas/limpar-todas` | `@admin_required` | Remove todas as despesas da base |
+| `GET` | `/api/setores` | Autenticado | Lista setores com contagem de despesas, total gasto e `realiza_compras` |
+| `POST` / `PUT` / `DELETE` | `/api/setores` e `/api/setores/<id>` | `setores_gerenciar` | CRUD de setores (`nome`, `descricao`, `realiza_compras`); exclusão bloqueada se houver vínculos |
+| `GET` | `/api/fornecedores` | Autenticado | Lista fornecedores com totais vinculados |
+| `POST` / `PUT` / `DELETE` | `/api/fornecedores` e `/api/fornecedores/<id>` | `fornecedores_gerenciar` | CRUD de fornecedores; exclusão bloqueada se houver vínculos |
+| `GET` | `/api/categorias` *(alias `/api/rubricas`)* | Autenticado | Lista categorias/rubricas com totais vinculados |
+| `POST` / `PUT` / `DELETE` | `/api/categorias` e `/api/categorias/<id>` | `categorias_gerenciar` | CRUD de categorias; exclusão bloqueada se houver vínculos |
+
+### 4.4 Orçamentos por Setor e Exportações
+
+| Método | Rota | Permissão Exigida | Descrição |
+|---|---|---|---|
+| `GET` | `/api/orcamentos-setor` | Autenticado | Query: `setor_id`, `ano`; retorna grade de 12 meses (orçado x gasto) |
+| `POST` | `/api/orcamentos-setor` | `orcamentos_editar` | Salva 1 mês (`setor_id`, `ano`, `mes`, `valor >= 0`) ou os 12 meses atomicamente (`aplicar_todos: true`) |
+| `GET` | `/api/orcamentos-setor/resumo` | Autenticado | Query: `ano`; comparativo anual consolidado de todos os setores |
+| `GET` | `/api/orcamentos-setor/resumo/exportar-pdf` | `relatorios_exportar` | Exporta PDF do resumo anual por setor (rate limit: 15/min) |
+| `GET` | `/api/orcamentos-setor/resumo/exportar-csv` | `relatorios_exportar` | Exporta CSV do resumo anual por setor (rate limit: 15/min) |
+| `GET` | `/api/exportar-pdf` | `relatorios_exportar` | Exporta PDF (resumido ou detalhado) conforme filtros ativos (rate limit: 15/min) |
+| `GET` | `/api/exportar-csv` | `relatorios_exportar` | Exporta CSV (`utf-8-sig`, separador `;`, anti CSV-Injection) conforme filtros (rate limit: 15/min) |
+
+---
+
+## 5. Requisitos de Segurança
+
+### 5.1 Autenticação e Sessão
+- **Criptografia de senha:** `bcrypt` com `gensalt(rounds=12)`; política mínima de **8 caracteres**.
+- **Anti-Timing Attack:** `_DUMMY_BCRYPT_HASH` avaliado quando o usuário não existe no login.
+- **Cookies de sessão:** `HttpOnly=True`, `SameSite="Lax"`, `Secure=True` em produção, expiração de **8 horas** (`PERMANENT_SESSION_LIFETIME`).
+- **Revogação imediata:** `User.get_id()` codifica `"{id}:{session_version}"`; qualquer alteração de senha, status ou permissões incrementa `session_version`, invalidando sessões anteriores imediatamente.
+
+### 5.2 Proteção CSRF e Origem (`before_request`)
+- Todas as mutações (`POST`, `PUT`, `DELETE`, `PATCH`) passam por duas validações simultâneas:
+  1. **Same-Origin:** `Origin` ou `Referer` deve corresponder exatamente a `request.host`.
+  2. **Token CSRF de Sessão:** header `X-CSRF-Token` ou campo de formulário `_csrf_token` validado via `hmac.compare_digest` contra `session["_csrf_token"]`.
+
+### 5.3 Rate Limiting em Memória (`_rate_limit_buckets`)
+Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.000` chaves e teto rígido de `_RATE_LIMIT_MAX_KEYS = 5.000`:
+
+| Escopo | Limite | Janela | HTTP em Excesso |
+|---|---|---|---|
+| Global `/api/*` (por usuário ou IP) | `120` reqs | `60s` | `429` |
+| Login por IP | `10` tentativas | `60s` | `429` (UI) |
+| Login por `username` | `6` tentativas | `60s` | `429` (UI) |
+| `/esqueci-senha` por IP / conta | `5` reqs | `300s` | `429` (UI) |
+| `/redefinir-senha/<token>` (`GET` / `POST`) | `15` / `8` reqs | `300s` | `429` (UI) |
+| `/api/trocar-senha` por usuário | `5` reqs | `60s` | `429` |
+| `/api/usuarios/<id>/enviar-link-reset` | `5` reqs | `300s` | `429` |
+| Endpoints de exportação PDF/CSV | `15` reqs | `60s` | `429` |
+
+### 5.4 Cabeçalhos HTTP de Segurança (`after_request`)
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`
+- `Strict-Transport-Security`: `max-age=31536000; includeSubDomains` (ativo em produção sobre HTTPS)
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- `Cache-Control`: `public, max-age=604800, immutable` para `/static/`, `/fonts/`, `/favicon.ico`; `no-store, no-cache, must-revalidate, max-age=0` + `Vary: Cookie` para `/api/` e páginas autenticadas/auth.
+
+### 5.5 Sanitização e Proteção contra Injeção
+- **SQL Injection:** 100% de queries parametrizadas com `%s` (`psycopg2`).
+- **CSV Formula Injection:** `_sanitizar_celula_csv` prefixa com `'` valores iniciados por `=`, `+`, `-`, `@`, `\t`, `\r`.
+- **XSS / XML Injection:** `html.escape` em e-mails HTML e `_esc` em parágrafos ReportLab.
+- **Open Redirect:** `_url_redirecionamento_segura` bloqueia `next` com `scheme`, `netloc` ou prefixo `//`.
+
+---
+
+## 6. Requisitos de Performance, Conexão e Resiliência
+
+1. **Pool Fork-Safe (`database.py`):** `ThreadedConnectionPool(minconn=1, maxconn=10, sslmode="require")` recriado automaticamente se `os.getpid() != _pool_pid` (compatibilidade total com workers Gunicorn).
+2. **Keepalives TCP:** `keepalives=1`, `keepalives_idle=20`, `keepalives_interval=10`, `keepalives_count=3`.
+3. **Health-Check Transparente:** conexões ociosas por `>= 15s` executam `SELECT 1;` antes de uso; conexões mortas são fechadas e repostas sem erro para o cliente.
+4. **Pré-aquecimento Assíncrono:** `preaquecer_pool_async()` aquece o handshake TCP/TLS ao carregar `/login`.
+5. **Envio SMTP Não-Bloqueante:** `ThreadPoolExecutor(max_workers=2)` evita travamento de workers HTTP durante envio de e-mails de recuperação.
+6. **Evolução Idempotente:** `_garantir_coluna_setor_destino` e `_garantir_coluna_permissoes` protegem ambientes em transição sem exigir downtime manual.
+
+---
+
+## 7. Requisitos de Implantação (Deploy) e Operação
+
+- **Comando de produção recomendado (Gunicorn):**
+  ```bash
+  gunicorn --chdir "python sections" --workers 2 --threads 4 --bind 0.0.0.0:$PORT app:app
+  ```
+- **Ordem de migração de banco em novo ambiente:**
+  1. Criar tabelas base + aplicar `DB scripts/migrationwithupdates.sql`.
+  2. Aplicar `DB scripts/add_usuarios.sql`.
+  3. Aplicar `DB scripts/security_hardening_rls.sql`.
+  4. Criar/definir senha do administrador inicial via `python "python sections/reset_senha.py" --usuario admin`.
+- **Observabilidade:** logs estruturados no `stdout` via módulo `logging` (`INFO` em produção, `DEBUG` em desenvolvimento) e logs de CLI gravados em `Logs/`.
+- **Artefatos gerados em runtime:** PDFs exportados são gravados temporariamente/historicamente em `Exportações/` (ignorado pelo Git).
+
+---
+
+## 8. Critérios de Validação Técnica
+
+Antes de qualquer release ou merge em `main`:
+1. Compilação limpa sem erros de sintaxe: `python -m py_compile "python sections"/*.py`.
+2. Zero imports circulares (respeito estrito ao grafo em [`ARCHITECTURE.md`](./ARCHITECTURE.md)).
+3. Validação de RLS ativo em todas as 10 tabelas no Supabase (`rowsecurity = true`).
+4. Verificação de ausência de segredos ou arquivos `.env` no `git status`.

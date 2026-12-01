@@ -1,0 +1,77 @@
+/* ── Main Layout ────────────────────────────────────────────────── */
+main {
+  max-width: 1280px;
+  margin: 1.25rem auto 0;
+  padding: 0 1rem 3rem;
+  width: 100%;
+  flex: 1;
+}
+
+/* ── Cards de Resumo (KPIs) ─────────────────────────────────────── */
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.card {
+  background: var(--branco);
+  border-radius: var(--radius);
+  padding: 1.15rem 1.25rem;
+  box-shadow: var(--sombra);
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  border: 1px solid rgba(0,0,0,0.03);
+}
+
+.card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: .25rem;
+}
+
+.card-label {
+  font-size: .72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .6px;
+  color: var(--cinza-600);
+}
+
+.card-icone {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ic-laranja { background: var(--primaria-light); color: var(--primaria); }
+.ic-vermelho{ background: var(--vermelho-bg);    color: var(--vermelho); }
+.ic-verde   { background: var(--verde-bg);       color: var(--verde-hover); }
+.ic-azul    { background: var(--azul-bg);        color: var(--azul);     }
+.ic-roxo    { background: var(--roxo-bg);        color: var(--roxo);     }
+
+.card-valor {
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--cinza-800);
+  line-height: 1.2;
+}
+
+.card-sub {
+  font-size: .75rem;
+  color: var(--cinza-600);
+}
+
+.prog-container { margin-top: .4rem; }
+.prog-label     { font-size: .72rem; color: var(--cinza-600); margin-bottom: .25rem; }
+.prog-bar       { height: 6px; background: var(--cinza-200); border-radius: 99px; overflow: hidden; }
+.prog-fill      { height: 100%; border-radius: 99px; transition: width .5s ease; }
+.prog-ok        { background: var(--verde-hover); }
+.prog-perto     { background: #f59e0b; }
+.prog-alerta    { background: var(--vermelho); }

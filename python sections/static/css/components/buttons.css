@@ -1,0 +1,113 @@
+/* ── Botões ─────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .45rem .85rem;
+  font-size: .84rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: none;
+  cursor: pointer;
+  transition: all .2s ease;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* NOVO ESTILO DO BOTÃO DE CADASTRAR DESPESA: CTA Emerald Vibrante */
+.btn-cadastrar-despesa {
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  color: #ffffff;
+  font-weight: 700;
+  padding: .5rem 1.15rem;
+  font-size: .88rem;
+  border-radius: 8px;
+  box-shadow: 0 3px 10px rgba(16, 185, 129, 0.4);
+  border: 1px solid rgba(255,255,255,0.2);
+}
+.btn-cadastrar-despesa:hover {
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(16, 185, 129, 0.5);
+}
+
+.btn-limpar-despesas {
+  background: rgba(220, 38, 38, 0.15);
+  color: #ffffff;
+  border: 1px solid rgba(255,255,255,0.3);
+}
+.btn-limpar-despesas:hover {
+  background: var(--vermelho);
+  color: #ffffff;
+}
+
+.btn-secundario {
+  background: rgba(255,255,255,0.18);
+  color: var(--branco);
+  border: 1px solid rgba(255,255,255,0.3);
+}
+.btn-secundario:hover {
+  background: rgba(255,255,255,0.28);
+}
+
+.btn-primario {
+  background: var(--primaria);
+  color: var(--branco);
+}
+.btn-primario:hover {
+  background: var(--primaria-hover);
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--cinza-700);
+  border: 1px solid var(--cinza-300);
+}
+.btn-outline:hover {
+  background: var(--cinza-200);
+}
+
+.btn-pdf {
+  background: #b91c1c;
+  color: var(--branco);
+}
+.btn-pdf:hover {
+  background: #991b1b;
+}
+
+.btn-icone {
+  padding: .35rem .55rem;
+  border-radius: 6px;
+  font-size: .78rem;
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  transition: all .15s;
+}
+.btn-icone-del {
+  background: var(--vermelho-bg);
+  color: var(--vermelho);
+}
+.btn-icone-del:hover {
+  background: var(--vermelho);
+  color: var(--branco);
+}
+.btn-icone-edit {
+  background: var(--azul-bg);
+  color: var(--azul);
+}
+.btn-icone-edit:hover {
+  background: var(--azul);
+  color: var(--branco);
+}
+.btn-icone-key {
+  background: #fef3c7;
+  color: #b45309;
+}
+.btn-icone-key:hover {
+  background: #f59e0b;
+  color: var(--branco);
+}

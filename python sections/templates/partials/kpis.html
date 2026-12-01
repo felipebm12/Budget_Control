@@ -1,0 +1,56 @@
+<!-- Cards de Resumo (KPIs) -->
+<div class="cards-grid" id="kpi-cards">
+  <!-- Card 1: Orçado ou Quantidade -->
+  <div class="card">
+    <div class="card-top">
+      <span class="card-label" id="card1-label">Total Orçado</span>
+      <div class="card-icone ic-laranja" id="card1-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      </div>
+    </div>
+    <span class="card-valor" id="card1-valor">—</span>
+    <span class="card-sub" id="card1-sub">Previsão no período</span>
+  </div>
+
+  <!-- Card 2: Total Gasto -->
+  <div class="card">
+    <div class="card-top">
+      <span class="card-label">Total Gasto</span>
+      <div class="card-icone ic-vermelho">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+      </div>
+    </div>
+    <span class="card-valor" id="card2-valor">—</span>
+    <span class="card-sub" id="card2-sub">Despesas registradas</span>
+  </div>
+
+  <!-- Card 3: Saldo ou Média -->
+  <div class="card">
+    <div class="card-top">
+      <span class="card-label" id="card3-label">Saldo Restante</span>
+      <div class="card-icone ic-verde" id="card3-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+    </div>
+    <span class="card-valor" id="card3-valor">—</span>
+    <span class="card-sub" id="card3-sub">Orçado − Gasto</span>
+  </div>
+
+  <!-- Card 4: % Utilização ou Maior Gasto -->
+  <div class="card">
+    <div class="card-top">
+      <span class="card-label" id="card4-label">% Utilização</span>
+      <div class="card-icone ic-azul" id="card4-icon">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      </div>
+    </div>
+    <span class="card-valor" id="card4-valor">—</span>
+    <div class="prog-container" id="card4-prog-box">
+      <div class="prog-label" id="card4-prog-label">Limite: 80%</div>
+      <div class="prog-bar">
+        <div class="prog-fill prog-ok" id="card4-prog-fill" style="width: 0%"></div>
+      </div>
+    </div>
+    <span class="card-sub" id="card4-sub" style="display:none"></span>
+  </div>
+</div>

@@ -1,0 +1,13 @@
+/* ── Responsividade ─────────────────────────────────────────────── */
+@media (max-width: 768px) {
+  .header-content { flex-direction: column; align-items: flex-start; }
+  .header-actions { width: 100%; justify-content: flex-start; }
+  .toolbar-row-principal { flex-direction: column; align-items: stretch; }
+  .filtros-grupo { flex-direction: column; align-items: stretch; }
+  .toolbar-row-atalhos { flex-direction: column; align-items: stretch; }
+  .view-toggle { width: 100%; justify-content: center; }
+  .view-btn { flex: 1; justify-content: center; }
+  .form-row { grid-template-columns: 1fr; }
+  select.input-controle { max-width: 100%; }
+  .dropdown-painel { right: auto; left: 0; width: 100%; max-width: 320px; }
+}

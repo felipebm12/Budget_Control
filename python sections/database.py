@@ -30,10 +30,10 @@ _CONN_IDLE_CHECK_SECONDS = 15.0
 
 _user_cache: dict[int, tuple[float, dict]] = {}
 _user_cache_lock = threading.Lock()
-_USER_CACHE_TTL = 60.0  # segundos
+_USER_CACHE_TTL = config.USER_CACHE_TTL  # 0.0 por padrão para evitar dessincronização entre workers Gunicorn
 
-# Hash constante para mitigar enumeração de usuários via Timing Attack no login
-_DUMMY_BCRYPT_HASH = "$2b$12$TSRXe0YOedg7P3hEyYPT..opCzIbv2A8d1ahBhCXwJ1kK.3bDLihS"
+# Hash constante (gerado em memória/aleatório, sem senha conhecida) para mitigar Timing Attack no login
+_DUMMY_BCRYPT_HASH = bcrypt.hashpw(secrets.token_bytes(32), bcrypt.gensalt(12)).decode("utf-8")
 
 
 def _obter_pool() -> pool.ThreadedConnectionPool:
@@ -1310,7 +1310,7 @@ def limpar_todas_despesas() -> int:
 PERMISSOES_PADRAO_USUARIO: dict[str, bool] = {
     "despesas_criar": True,
     "despesas_editar": True,
-    "despesas_excluir": True,
+    "despesas_excluir": False,
     "setores_gerenciar": False,
     "fornecedores_gerenciar": False,
     "categorias_gerenciar": False,
@@ -1412,6 +1412,7 @@ def _garantir_coluna_permissoes(conn_existente=None) -> None:
         sqls = [
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes jsonb NOT NULL DEFAULT '{}'::jsonb;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email varchar(255);",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 1;",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email_unique ON usuarios (LOWER(email)) WHERE email IS NOT NULL AND email <> '';",
             """
             CREATE TABLE IF NOT EXISTS tokens_recuperacao_senha (
@@ -1426,6 +1427,8 @@ def _garantir_coluna_permissoes(conn_existente=None) -> None:
             """,
             "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_hash ON tokens_recuperacao_senha (token_hash);",
             "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_usuario ON tokens_recuperacao_senha (usuario_id);",
+            "ALTER TABLE usuarios ENABLE ROW LEVEL SECURITY;",
+            "ALTER TABLE tokens_recuperacao_senha ENABLE ROW LEVEL SECURITY;",
         ]
         try:
             if conn_existente is not None:
@@ -1457,7 +1460,7 @@ def buscar_usuario_por_username(username: str) -> dict | None:
     if not username:
         return None
     query = """
-        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, '')
+        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''), COALESCE(session_version, 1)
         FROM usuarios
         WHERE LOWER(username) = LOWER(%s) AND ativo = true
         LIMIT 1;
@@ -1484,9 +1487,11 @@ def buscar_usuario_por_username(username: str) -> dict | None:
                     "ativo": row[5],
                     "permissoes": normalizar_permissoes(row[6], tipo),
                     "email": row[7] or "",
+                    "session_version": int(row[8] or 1),
                 }
-                with _user_cache_lock:
-                    _user_cache[int(row[0])] = (time.monotonic(), dados)
+                if _USER_CACHE_TTL > 0:
+                    with _user_cache_lock:
+                        _user_cache[int(row[0])] = (time.monotonic(), dados)
                 copia = dict(dados)
                 copia["permissoes"] = dict(dados["permissoes"])
                 return copia
@@ -1498,21 +1503,22 @@ def buscar_usuario_por_username(username: str) -> dict | None:
 def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
     """
     Retorna o dict do usuário pelo ID (usado pelo user_loader do flask-login).
-    Utiliza cache em memória (TTL=60s) invalidado imediatamente em edições/exclusões,
-    evitando consultas repetidas ao banco em cada requisição de página/API.
+    Por padrão consulta o banco diretamente (_USER_CACHE_TTL=0) para garantir revogação imediata
+    entre múltiplos workers do Gunicorn; se USER_CACHE_TTL > 0, usa cache em memória com TTL.
     """
     global _schema_permissoes_ok
     uid = int(user_id)
-    agora = time.monotonic()
-    with _user_cache_lock:
-        cached = _user_cache.get(uid)
-        if cached and (agora - cached[0]) < _USER_CACHE_TTL:
-            copia = dict(cached[1])
-            copia["permissoes"] = dict(cached[1].get("permissoes", {}))
-            return copia
+    if _USER_CACHE_TTL > 0:
+        agora = time.monotonic()
+        with _user_cache_lock:
+            cached = _user_cache.get(uid)
+            if cached and (agora - cached[0]) < _USER_CACHE_TTL:
+                copia = dict(cached[1])
+                copia["permissoes"] = dict(cached[1].get("permissoes", {}))
+                return copia
 
     query = """
-        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, '')
+        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''), COALESCE(session_version, 1)
         FROM usuarios
         WHERE id = %s AND ativo = true
         LIMIT 1;
@@ -1540,9 +1546,11 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
                     "ativo": row[5],
                     "permissoes": normalizar_permissoes(row[6], tipo),
                     "email": row[7] or "",
+                    "session_version": int(row[8] or 1),
                 }
-                with _user_cache_lock:
-                    _user_cache[uid] = (time.monotonic(), dados)
+                if _USER_CACHE_TTL > 0:
+                    with _user_cache_lock:
+                        _user_cache[uid] = (time.monotonic(), dados)
                 copia = dict(dados)
                 copia["permissoes"] = dict(dados["permissoes"])
                 return copia
@@ -1606,7 +1614,7 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE usuarios SET senha_hash = %s WHERE id = %s;",
+                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s;",
                     (novo_hash, user_id)
                 )
                 cur.execute(
@@ -1636,7 +1644,8 @@ def redefinir_senha_por_username(username: str, nova_senha: str) -> dict:
                     """
                     UPDATE usuarios
                        SET senha_hash = %s,
-                           ativo = true
+                           ativo = true,
+                           session_version = COALESCE(session_version, 1) + 1
                      WHERE username = %s
                  RETURNING id, username, tipo;
                     """,
@@ -1819,6 +1828,7 @@ def atualizar_usuario(
                 perms_base = permissoes if permissoes is not None else user_atual[2]
                 perms_norm = normalizar_permissoes(perms_base, tipo)
 
+                revogar_sessoes = (not ativo) or (tipo != user_atual[0]) or (permissoes is not None)
                 cur.execute(
                     """
                     UPDATE usuarios
@@ -1826,11 +1836,12 @@ def atualizar_usuario(
                         email = %s,
                         tipo = %s,
                         ativo = %s,
-                        permissoes = %s::jsonb
+                        permissoes = %s::jsonb,
+                        session_version = CASE WHEN %s THEN COALESCE(session_version, 1) + 1 ELSE COALESCE(session_version, 1) END
                     WHERE id = %s
                     RETURNING id, username, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, '');
                     """,
-                    (nome_completo, email_final or None, tipo, ativo, json.dumps(perms_norm), user_id),
+                    (nome_completo, email_final or None, tipo, ativo, json.dumps(perms_norm), revogar_sessoes, user_id),
                 )
                 r = cur.fetchone()
                 conn.commit()
@@ -1874,7 +1885,8 @@ def atualizar_permissoes_usuario(user_id: int, permissoes: dict) -> dict:
                 cur.execute(
                     """
                     UPDATE usuarios
-                    SET permissoes = %s::jsonb
+                    SET permissoes = %s::jsonb,
+                        session_version = COALESCE(session_version, 1) + 1
                     WHERE id = %s
                     RETURNING id, username, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, '');
                     """,
@@ -1907,7 +1919,7 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE usuarios SET senha_hash = %s WHERE id = %s RETURNING id, username, tipo;",
+                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo;",
                     (novo_hash, user_id)
                 )
                 r = cur.fetchone()
@@ -2102,7 +2114,8 @@ def consumir_token_e_redefinir_senha(token_raw: str, nova_senha: str) -> dict:
                 cur.execute(
                     """
                     UPDATE usuarios
-                       SET senha_hash = %s
+                       SET senha_hash = %s,
+                           session_version = COALESCE(session_version, 1) + 1
                      WHERE id = %s;
                     """,
                     (novo_hash, user_id),

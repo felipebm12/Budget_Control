@@ -1,0 +1,324 @@
+/* ── Páginas de Autenticação (Login e Recuperação de Senha) ─────── */
+
+body.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  background: var(--primaria);
+  padding: 1rem;
+}
+
+/* ── Card principal ─────────────────────────────────────────────── */
+.login-card {
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.2);
+  padding: 2.8rem 2.5rem 2.2rem;
+  width: 100%;
+  max-width: 400px;
+  animation: fadeInUp 0.35s ease;
+}
+
+.login-card--recovery {
+  padding: 2.6rem 2.4rem 2.1rem;
+  max-width: 430px;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%       { transform: translateX(-8px); }
+  40%       { transform: translateX(8px); }
+  60%       { transform: translateX(-6px); }
+  80%       { transform: translateX(6px); }
+}
+
+.login-card.shake {
+  animation: shake 0.4s ease;
+}
+
+/* ── Logo e marca ───────────────────────────────────────────────── */
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.8rem;
+}
+
+.login-card--recovery .login-brand {
+  margin-bottom: 1.4rem;
+}
+
+.login-brand-icon {
+  width: 44px;
+  height: 44px;
+  background: var(--primaria);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.login-brand-texto h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--primaria);
+  line-height: 1.1;
+}
+
+.login-card--recovery .login-brand-texto h1 {
+  font-size: 1.2rem;
+  line-height: 1.15;
+}
+
+.login-brand-texto p {
+  font-size: 0.78rem;
+  color: var(--cinza-400);
+  margin-top: 2px;
+}
+
+.reset-descricao {
+  font-size: 0.85rem;
+  color: var(--cinza-600);
+  line-height: 1.5;
+  margin-bottom: 1.25rem;
+}
+
+/* ── Formulário ─────────────────────────────────────────────────── */
+.login-form-grupo {
+  margin-bottom: 1.1rem;
+}
+
+.login-form-grupo label {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--cinza-700);
+  margin-bottom: 0.4rem;
+  letter-spacing: 0.02em;
+}
+
+.login-input-wrap {
+  position: relative;
+}
+
+.login-input-wrap input {
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border: 1.5px solid var(--cinza-200);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  color: var(--cinza-800);
+  background: var(--cinza-50);
+  outline: none;
+  transition: border-color 0.18s, box-shadow 0.18s;
+  box-sizing: border-box;
+}
+
+.login-input-wrap input:focus {
+  border-color: var(--primaria);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(5, 3, 0, 0.1);
+}
+
+/* Input senha com botão de toggle */
+.login-input-wrap input[type="password"].senha-input,
+.login-input-wrap input[type="text"].senha-input {
+  padding-right: 2.8rem;
+}
+
+.btn-toggle-senha {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--cinza-400);
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  transition: color 0.15s;
+}
+
+.btn-toggle-senha:hover {
+  color: var(--cinza-700);
+}
+
+/* ── Mensagens de feedback ──────────────────────────────────────── */
+.login-erro {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--vermelho-bg);
+  color: var(--vermelho);
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin-bottom: 1.1rem;
+}
+
+.login-card--recovery .login-erro {
+  align-items: flex-start;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.login-erro svg,
+.login-sucesso svg {
+  flex-shrink: 0;
+}
+
+.login-card--recovery .login-erro svg,
+.login-card--recovery .login-sucesso svg {
+  margin-top: 2px;
+}
+
+.login-sucesso {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+  font-size: 0.84rem;
+  font-weight: 500;
+  margin-bottom: 1.1rem;
+  line-height: 1.4;
+}
+
+.login-card--recovery .login-sucesso {
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 1.2rem;
+  line-height: 1.5;
+}
+
+.login-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.4rem;
+}
+
+.login-label-row label {
+  margin-bottom: 0;
+}
+
+.link-esqueci-senha {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--cinza-600);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.link-esqueci-senha:hover {
+  color: var(--primaria);
+  text-decoration: underline;
+}
+
+/* ── Botão principal ────────────────────────────────────────────── */
+.btn-login {
+  width: 100%;
+  padding: 0.75rem;
+  background: var(--primaria);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s, transform 0.1s;
+  margin-top: 0.5rem;
+  letter-spacing: 0.01em;
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.login-card--recovery .btn-login {
+  margin-top: 0.3rem;
+}
+
+.btn-login:hover {
+  background: var(--primaria-hover);
+}
+
+.btn-login:active {
+  transform: scale(0.98);
+}
+
+.btn-login:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+/* ── Rodapé do card ─────────────────────────────────────────────── */
+.login-footer {
+  text-align: center;
+  margin-top: 1.4rem;
+  font-size: 0.75rem;
+  color: var(--cinza-400);
+}
+
+.login-card--recovery .login-footer {
+  margin-top: 1.35rem;
+  font-size: 0.8rem;
+  color: var(--cinza-500);
+}
+
+.login-card--recovery .login-footer a {
+  color: var(--primaria);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.login-card--recovery .login-footer a:hover {
+  text-decoration: underline;
+}
+
+.login-ajuda {
+  margin-top: 0.7rem;
+  font-size: 0.76rem;
+  color: var(--cinza-500);
+  line-height: 1.45;
+}
+
+.login-ajuda a {
+  color: var(--primaria);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.login-ajuda a:hover {
+  text-decoration: underline;
+}
+
+.user-chip {
+  background: var(--cinza-100);
+  border: 1px solid var(--cinza-200);
+  border-radius: 8px;
+  padding: 0.55rem 0.8rem;
+  font-size: 0.82rem;
+  color: var(--cinza-700);
+  margin-bottom: 1.1rem;
+}

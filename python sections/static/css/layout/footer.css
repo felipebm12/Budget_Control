@@ -1,0 +1,10 @@
+/* ── Footer ─────────────────────────────────────────────────────── */
+footer {
+  text-align: center;
+  font-size: .75rem;
+  color: var(--cinza-600);
+  padding: 1.25rem 1rem;
+  border-top: 1px solid var(--cinza-200);
+  background: var(--branco);
+  margin-top: auto;
+}

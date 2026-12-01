@@ -1,6 +1,6 @@
 # Design System — BudgetControl SaaS
 
-> **Fonte principal de estilos:** `python sections/static/css/style.css`  
+> **Fonte principal de estilos:** `python sections/static/css/style.css` (manifesto modular que importa `base/`, `layout/` e `components/`, com `pages/auth.css` para telas de autenticação)  
 > **Fontes locais:** `python sections/fonts/GoogleSans-Regular.ttf` e `GoogleSans-Bold.ttf`  
 > **Paleta de relatórios PDF:** `python sections/report.py`
 
@@ -20,9 +20,9 @@ O BudgetControl SaaS adota a linguagem visual **"Painel Operacional Corporativo"
 
 ## 2. Paleta de Cores
 
-### 2.1 Tokens Ativos da Interface Web (`style.css` — Bloco *Refinamento visual: painel operacional*)
+### 2.1 Tokens Ativos da Interface Web (`static/css/base/refinamento.css` — Bloco *Refinamento visual: painel operacional*)
 
-> **Importante:** `python sections/static/css/style.css` possui um bloco `:root` inicial (linhas 4–32) com tokens legados e um bloco `:root` de refinamento visual (linhas 1316–1341) que **sobrescreve e define a paleta ativa em produção**. Toda nova feature deve respeitar os tokens ativos abaixo.
+> **Importante:** `python sections/static/css/base/tokens.css` mantém o bloco `:root` inicial com tokens legados e `python sections/static/css/base/refinamento.css` (importado por último em `style.css`) **sobrescreve e define a paleta ativa em produção**. Toda nova feature deve respeitar os tokens ativos abaixo.
 
 #### Cores de Marca e Ação
 | Token CSS | Valor Hex | Uso Principal |

@@ -1,0 +1,40 @@
+{% if current_user.is_authenticated and current_user.tipo == 'admin' %}
+<!-- ── Modal: Gerenciar Usuários ───────────────────────────────────────── -->
+<div class="modal-backdrop" id="modal-gerir-usuarios">
+  <div class="modal-card modal-card-lg" style="max-width: 980px;">
+    <div class="modal-header">
+      <h3>Gerenciamento de Usuários e Permissões</h3>
+      <button class="btn-fechar" data-fechar="modal-gerir-usuarios">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="gestao-top-bar">
+        <input type="text" id="busca-usuario-modal" class="busca-input" placeholder="Filtrar usuários por login, nome ou e-mail..." />
+        <button type="button" class="btn btn-primario" id="btn-abrir-novo-usuario">
+          + Novo Usuário
+        </button>
+      </div>
+
+      <div class="tabela-gestao-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Login</th>
+              <th>Nome Completo</th>
+              <th>E-mail</th>
+              <th style="text-align:center;">Perfil</th>
+              <th style="text-align:center;">Permissões</th>
+              <th style="text-align:center;">Status</th>
+              <th>Último Acesso</th>
+              <th style="text-align:center;">Ações</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-usuarios-gestao"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-fechar="modal-gerir-usuarios">Fechar</button>
+    </div>
+  </div>
+</div>
+{% endif %}

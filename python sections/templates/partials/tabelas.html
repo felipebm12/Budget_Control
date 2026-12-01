@@ -1,0 +1,103 @@
+<!-- Painel de Tabela -->
+<div class="painel-tabela">
+  <div class="painel-header">
+    <div class="painel-titulo-box">
+      <h2 id="tabela-titulo">Visão Resumida por Mês</h2>
+      <p id="tabela-subtitulo">Acompanhamento consolidado de orçamentos e despesas no período</p>
+    </div>
+
+    <div class="painel-badges">
+      <input type="text" id="filtro-busca-tabela" class="busca-input" placeholder="Buscar por descrição, setor, fornecedor, categoria..." style="display:none" />
+
+      <!-- Controle de Ordenação da Grid -->
+      <div class="grupo-ordenacao" id="grupo-ordenacao">
+        <label for="sel-ordenar-campo" class="label-ordenacao">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="21" y1="10" x2="7" y2="10"/>
+            <line x1="21" y1="6" x2="3" y2="6"/>
+            <line x1="21" y1="14" x2="11" y2="14"/>
+            <line x1="21" y1="18" x2="7" y2="18"/>
+          </svg>
+          <span>Ordenar:</span>
+        </label>
+        <select id="sel-ordenar-campo" class="input-controle sel-ordenar" title="Coluna para ordenar">
+          <option value="data">Data</option>
+          <option value="valor">Valor</option>
+          <option value="descricao">Descrição</option>
+          <option value="setor">Setor</option>
+          <option value="fornecedor">Fornecedor</option>
+          <option value="categoria">Categoria</option>
+        </select>
+        <button type="button" class="btn-ordenacao" id="btn-toggle-ordem" title="Alternar entre ordem Crescente e Decrescente">
+          <svg id="svg-ordem-icone" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <polyline points="19 12 12 19 5 12"/>
+          </svg>
+          <span id="txt-ordem-direcao">Decrescente</span>
+        </button>
+      </div>
+
+      <button type="button" class="btn btn-cadastrar-despesa" id="btn-atalho-nova-despesa" style="padding:.42rem .95rem; font-size:.82rem; gap:.4rem;" title="Cadastrar nova despesa empresarial">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+        <span>Nova Despesa</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Loading State -->
+  <div id="estado-loading" class="estado-box">
+    <div class="spinner"></div>
+    <p>Carregando dados do servidor...</p>
+  </div>
+
+  <!-- Error State -->
+  <div id="estado-erro" class="estado-box" style="display:none; color: var(--vermelho)">
+    <p>Ocorreu um erro ao carregar os dados.</p>
+    <small id="erro-detalhe" style="opacity:.8"></small>
+  </div>
+
+  <!-- Empty State -->
+  <div id="estado-vazio" class="estado-box" style="display:none">
+    <p>Nenhum registro encontrado para este filtro.</p>
+  </div>
+
+  <!-- Tabela Resumida -->
+  <div class="tabela-scroll" id="wrap-tabela-resumo" style="display:none">
+    <table id="tabela-resumo">
+      <thead>
+        <tr>
+          <th class="th-sortable" data-sort="mes_num" title="Clique para ordenar por Mês">Mês / Período <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="orcado" title="Clique para ordenar por Valor Orçado">Orçado (R$) <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="gasto" title="Clique para ordenar por Total Gasto">Gasto (R$) <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="saldo" title="Clique para ordenar por Saldo">Saldo (R$) <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="percentual" title="Clique para ordenar por % Utilização">% Utilizado <span class="th-sort-icon"></span></th>
+          <th>Status</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-resumo"></tbody>
+    </table>
+  </div>
+
+  <!-- Tabela Detalhada com Setor, Setor de Destino, Fornecedor, Categoria e Destino -->
+  <div class="tabela-scroll" id="wrap-tabela-detalhada" style="display:none">
+    <table id="tabela-detalhada">
+      <thead>
+        <tr>
+          <th class="th-sortable" data-sort="data" title="Clique para ordenar por Data">Data <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="descricao" title="Clique para ordenar por Descrição">Descrição <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="setor" title="Clique para ordenar por Setor Responsável">Setor <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="setor_destino" title="Clique para ordenar por Setor de Destino">Setor Destino <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="fornecedor" title="Clique para ordenar por Fornecedor">Fornecedor <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="categoria" title="Clique para ordenar por Categoria">Categoria <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="destino" title="Clique para ordenar por Destino">Destino <span class="th-sort-icon"></span></th>
+          <th class="th-sortable" data-sort="valor" title="Clique para ordenar por Valor">Valor (R$) <span class="th-sort-icon"></span></th>
+          <th style="text-align:center; width: 90px;">Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-detalhada"></tbody>
+    </table>
+  </div>
+</div>

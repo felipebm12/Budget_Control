@@ -141,8 +141,8 @@ Equipes financeiras, administrativas e de compras frequentemente controlam orça
 
 ## 7. Requisitos Não Funcionais
 
-- **Segurança:** senhas em `bcrypt` (cost 12), proteção CSRF same-origin, rate limiting contra força bruta, cookies `HttpOnly` e `SameSite=Lax`, prevenção contra Open Redirect, XSS e CSV Injection, e cabeçalhos de segurança HTTP (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
-- **Desempenho:** pool de conexões PostgreSQL (`ThreadedConnectionPool`) fork-safe com pré-aquecimento assíncrono na tela de login, cache em memória para `user_loader` (TTL 60s) e índices compostos em `despesas`.
+- **Segurança:** senhas em `bcrypt` (cost 12) com mitigação de *Timing Attack*, proteção CSRF dupla (token de sessão + same-origin), rate limiting em memória contra força bruta/flood, cookies `HttpOnly`, `SameSite=Lax` e `Secure` em produção, revogação imediata via `session_version`, Row Level Security (RLS) ativo em todas as 10 tabelas no Supabase, prevenção contra Open Redirect, XSS e CSV Injection, e cabeçalhos de segurança HTTP (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
+- **Desempenho:** pool de conexões PostgreSQL (`ThreadedConnectionPool`) fork-safe com pré-aquecimento assíncrono na tela de login, cache de `user_loader` configurável via `USER_CACHE_TTL` (padrão `0` para consistência entre workers Gunicorn) e índices compostos em `despesas`.
 - **Responsividade:** layout adaptável para desktop (`max-width: 1360px`), tablet (`≤ 768px`) e smartphones (`≤ 480px`).
 - **Disponibilidade / Operação:** compatível com deploy WSGI via Gunicorn (ex.: Render) conectado a PostgreSQL gerenciado (Supabase) com `sslmode="require"` e health-check transparente de conexões ociosas.
 

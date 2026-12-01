@@ -1,0 +1,231 @@
+<!-- ── Header Principal ────────────────────────────────────────────────── -->
+<header>
+  <div class="header-content">
+    <div class="header-brand">
+      <div class="header-logo">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="1" x2="12" y2="23"/>
+          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Controle Corporativo de Despesas</h1>
+        <p>Gestão Empresarial: Setores, Fornecedores, Categorias e Destinos</p>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <!-- Menu Suspenso de Ações do Sistema -->
+      <div class="dropdown-sistema" id="menu-sistema-dropdown">
+        <button type="button" class="btn-menu-sistema" id="btn-toggle-menu-sistema" title="Abrir menu de opções do sistema">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+          <span>Menu</span>
+          <svg class="seta-dropdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+
+        <!-- Painel Suspenso com Opções -->
+        <div class="dropdown-painel" id="painel-menu-sistema">
+          <div class="dropdown-secao-rotulo">Lançamentos & Cadastros</div>
+
+          <!-- Nova Despesa -->
+          <button type="button" class="dropdown-item item-despesa-destaque" id="btn-abrir-modal-despesa" title="Registrar nova despesa empresarial">
+            <div class="dropdown-item-icone ic-verde">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo" style="color:var(--verde-hover);">Nova Despesa</span>
+              <span class="dropdown-item-desc">Registrar novo lançamento financeiro</span>
+            </div>
+          </button>
+
+          <!-- Setores -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-gerir-setores" title="Gerenciar setores e departamentos">
+            <div class="dropdown-item-icone ic-laranja">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7"/>
+                <rect x="14" y="3" width="7" height="7"/>
+                <rect x="14" y="14" width="7" height="7"/>
+                <rect x="3" y="14" width="7" height="7"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Setores</span>
+              <span class="dropdown-item-desc">Departamentos e Centros de Custo</span>
+            </div>
+          </button>
+
+          <!-- Fornecedores -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-gerir-fornecedores" title="Gerenciar empresas fornecedoras">
+            <div class="dropdown-item-icone ic-azul">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="7" width="20" height="14" rx="2" ry="2"/>
+                <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Fornecedores</span>
+              <span class="dropdown-item-desc">Cadastro de parceiros comerciais</span>
+            </div>
+          </button>
+
+          <!-- Categorias -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-gerir-categorias" title="Gerenciar categorias de despesas">
+            <div class="dropdown-item-icone ic-roxo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                <line x1="7" y1="7" x2="7.01" y2="7"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Categorias</span>
+              <span class="dropdown-item-desc">Rubricas e classificações de despesa</span>
+            </div>
+          </button>
+
+          <!-- Orçamento por Setor -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-orcamento-setor" title="Definir orçamentos mensais por setor">
+            <div class="dropdown-item-icone ic-laranja">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="20" x2="18" y2="10"/>
+                <line x1="12" y1="20" x2="12" y2="4"/>
+                <line x1="6" y1="20" x2="6" y2="14"/>
+                <line x1="2" y1="20" x2="22" y2="20"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Orçamento por Setor</span>
+              <span class="dropdown-item-desc">Definir limites e metas mensais</span>
+            </div>
+          </button>
+
+          <div class="dropdown-divisor"></div>
+          <div class="dropdown-secao-rotulo">Relatórios & Manutenção</div>
+
+          <!-- Exportar PDF -->
+          <button type="button" class="dropdown-item" id="btn-exportar-pdf" title="Exportar relatório do período em PDF">
+            <div class="dropdown-item-icone ic-vermelho">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Exportar PDF</span>
+              <span class="dropdown-item-desc">Baixar relatório resumido ou detalhado</span>
+            </div>
+          </button>
+
+          <!-- Exportar CSV -->
+          <button type="button" class="dropdown-item" id="btn-exportar-csv" title="Exportar despesas do período em planilha CSV">
+            <div class="dropdown-item-icone ic-verde">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                <polyline points="14 2 14 8 20 8"/>
+                <line x1="8" y1="13" x2="16" y2="13"/>
+                <line x1="8" y1="17" x2="16" y2="17"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Exportar CSV</span>
+              <span class="dropdown-item-desc">Baixar despesas do período em planilha</span>
+            </div>
+          </button>
+
+          <!-- Exportar Imagem -->
+          <button type="button" class="dropdown-item" id="btn-exportar-imagem" title="Exportar captura de imagem (PNG) da tela ou dashboard">
+            <div class="dropdown-item-icone ic-roxo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Exportar Imagem</span>
+              <span class="dropdown-item-desc">Capturar tela inteira ou dashboard (PNG)</span>
+            </div>
+          </button>
+
+          <!-- Trocar Senha -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-trocar-senha" title="Alterar minha senha de acesso">
+            <div class="dropdown-item-icone ic-laranja">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Trocar Senha</span>
+              <span class="dropdown-item-desc">Alterar sua senha de acesso</span>
+            </div>
+          </button>
+
+          {% if current_user.is_authenticated and current_user.tipo == 'admin' %}
+          <div class="dropdown-divisor"></div>
+          <div class="dropdown-secao-rotulo">Administração</div>
+
+          <!-- Gerenciar Usuários -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-gerir-usuarios" title="Gerenciar usuários e acessos do sistema">
+            <div class="dropdown-item-icone ic-azul">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+                <circle cx="9" cy="7" r="4"/>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Usuários</span>
+              <span class="dropdown-item-desc">Cadastrar e gerenciar acessos</span>
+            </div>
+          </button>
+
+          <!-- Limpar Despesas (Exclusivo Admin) -->
+          <button type="button" class="dropdown-item item-perigo" id="btn-limpar-todas-despesas" title="Limpar todas as despesas cadastradas">
+            <div class="dropdown-item-icone" style="background:var(--vermelho-bg); color:var(--vermelho);">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo" style="color:var(--vermelho);">Limpar Despesas</span>
+              <span class="dropdown-item-desc">Excluir lançamentos do sistema</span>
+            </div>
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if current_user.is_authenticated %}
+      <div class="usuario-header-badge" title="Usuário logado">
+        <div class="usuario-header-avatar">{{ current_user.username[0] }}</div>
+        <span class="usuario-header-nome">{{ current_user.nome_completo or current_user.username }}</span>
+        <span class="usuario-header-tag">{{ current_user.tipo }}</span>
+      </div>
+
+      <form method="POST" action="{{ url_for('logout') }}" style="display:inline; margin:0;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="btn-header-logout" title="Encerrar sessão no sistema">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span>Sair</span>
+        </button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</header>
