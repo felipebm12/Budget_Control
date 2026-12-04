@@ -67,6 +67,16 @@
   padding: .4rem .6rem .2rem;
 }
 
+.dropdown-divisor-perigo {
+  margin-top: .55rem;
+  border-top-color: rgba(197, 58, 69, 0.22);
+}
+
+.dropdown-secao-perigo {
+  color: var(--vermelho);
+  opacity: .85;
+}
+
 .dropdown-item {
   display: flex;
   align-items: center;

@@ -7,14 +7,33 @@
     </div>
     <div class="modal-body">
 
+      <!-- Indicador de Progresso em Etapas -->
+      <nav class="orc-stepper" id="orc-stepper" aria-label="Etapas de configuração de orçamento">
+        <span class="orc-stepper-meta" id="orc-stepper-meta">Etapa 1 de 3</span>
+        <ol class="orc-stepper-lista">
+          <li class="orc-step ativa" data-step="1" aria-current="step">
+            <span class="orc-step-num">1</span>
+            <span>Selecionar Setor e Ano</span>
+          </li>
+          <li class="orc-step" data-step="2">
+            <span class="orc-step-num">2</span>
+            <span>Definir Valores Mensais</span>
+          </li>
+          <li class="orc-step" data-step="3">
+            <span class="orc-step-num">3</span>
+            <span>Conferir Resumo</span>
+          </li>
+        </ol>
+      </nav>
+
       <!-- Tabs -->
-      <div class="orc-tabs">
-        <button class="orc-tab-btn ativo" data-tab="mensal">Definir Orçamento Mensal</button>
-        <button class="orc-tab-btn" data-tab="resumo">Resumo por Setor</button>
+      <div class="orc-tabs" role="tablist" aria-label="Abas de orçamento por setor">
+        <button type="button" class="orc-tab-btn ativo" data-tab="mensal" role="tab" aria-selected="true" aria-controls="orc-tab-mensal">Definir Orçamento Mensal</button>
+        <button type="button" class="orc-tab-btn" data-tab="resumo" role="tab" aria-selected="false" aria-controls="orc-tab-resumo">Resumo por Setor</button>
       </div>
 
       <!-- Aba 1: Definir Orçamento Mensal -->
-      <div class="orc-tab-painel ativo" id="orc-tab-mensal">
+      <div class="orc-tab-painel ativo" id="orc-tab-mensal" role="tabpanel">
         <!-- Controles: setor + ano -->
         <div class="orc-setor-controles">
           <div class="orc-campo-setor">
@@ -28,9 +47,12 @@
             <input type="number" id="orc-sel-ano" class="form-control orc-ano-input" min="2020" max="2035" />
           </div>
           <div class="orc-campo-btn">
-            <button type="button" class="btn btn-primario btn-carregar-setor" id="btn-carregar-orcamentos">Carregar</button>
+            <button type="button" class="btn btn-primario btn-carregar-setor" id="btn-carregar-orcamentos" disabled aria-disabled="true" aria-describedby="orc-dica-carregar">Carregar</button>
           </div>
         </div>
+        <p class="orc-dica-bloqueio" id="orc-dica-carregar">
+          Selecione um setor acima para liberar o botão <strong>Carregar</strong>.
+        </p>
 
         <!-- Barra de Opções e Instruções -->
         <div id="orc-barra-opcoes" style="display:none; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem; padding:.6rem .85rem; background:var(--cinza-50); border:1px solid var(--cinza-200); border-radius:8px;">

@@ -170,6 +170,71 @@ function avisarErro(mensagem) {
   Toast.fire({ icon: 'error', title: mensagem });
 }
 
+// ── Validação Inline Explicativa Perto do Campo ────────────────────────
+function mostrarErroCampo(campoOuId, mensagem, focar = false) {
+  const el = typeof campoOuId === "string" ? document.getElementById(campoOuId) : campoOuId;
+  if (!el) return null;
+
+  el.classList.add("campo-invalido");
+  el.setAttribute("aria-invalid", "true");
+
+  const ancora = el.closest(".login-input-wrap") || el;
+  const errId = `${el.id || "campo"}-erro-inline`;
+  let msgEl = ancora.nextElementSibling;
+  if (!msgEl || !msgEl.classList.contains("campo-erro-msg")) {
+    msgEl = document.createElement("span");
+    msgEl.className = "campo-erro-msg";
+    msgEl.id = errId;
+    msgEl.setAttribute("role", "alert");
+    ancora.insertAdjacentElement("afterend", msgEl);
+  }
+  msgEl.textContent = mensagem;
+  el.setAttribute("aria-describedby", msgEl.id);
+
+  if (focar) {
+    el.focus();
+  }
+  return msgEl;
+}
+
+function limparErroCampo(campoOuId) {
+  const el = typeof campoOuId === "string" ? document.getElementById(campoOuId) : campoOuId;
+  if (!el) return;
+
+  el.classList.remove("campo-invalido");
+  el.removeAttribute("aria-invalid");
+  el.removeAttribute("aria-describedby");
+
+  const ancora = el.closest(".login-input-wrap") || el;
+  const msgEl = ancora.nextElementSibling;
+  if (msgEl && msgEl.classList.contains("campo-erro-msg")) {
+    msgEl.remove();
+  }
+}
+
+function limparErrosFormulario(container) {
+  if (!container) return;
+  container.querySelectorAll(".campo-invalido").forEach((el) => {
+    el.classList.remove("campo-invalido");
+    el.removeAttribute("aria-invalid");
+    el.removeAttribute("aria-describedby");
+  });
+  container.querySelectorAll(".campo-erro-msg").forEach((el) => el.remove());
+}
+
+function vincularLimpezaErroAoEditar(container) {
+  if (!container || container.dataset.limpezaErroVinculada === "1") return;
+  container.dataset.limpezaErroVinculada = "1";
+  const limpar = (e) => {
+    const alvo = e.target;
+    if (alvo && alvo.classList && alvo.classList.contains("campo-invalido")) {
+      limparErroCampo(alvo);
+    }
+  };
+  container.addEventListener("input", limpar);
+  container.addEventListener("change", limpar);
+}
+
 // ── Funções de Ordenação ───────────────────────────────────────────────
 const OPCOES_RESUMIDA = [
   { value: "mes_num",    label: "Mês" },

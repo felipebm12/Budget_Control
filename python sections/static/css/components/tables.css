@@ -27,12 +27,31 @@
   font-size: .78rem;
   color: var(--cinza-600);
   margin-top: 2px;
+  max-width: 65ch;
+  line-height: 1.5;
 }
 
 .painel-badges {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
+  flex-wrap: wrap;
   gap: .5rem;
+}
+
+.campo-busca-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .22rem;
+}
+
+.campo-busca-wrap label {
+  font-size: .7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--cinza-600);
+  line-height: 1.1;
 }
 
 .badge-info {
@@ -179,6 +198,14 @@ tbody tr.linha-alerta, tbody tr.linha-acima {
 tbody tr.linha-alerta:hover, tbody tr.linha-acima:hover {
   background: #fee2e2;
 }
+tbody tr.linha-destacada-retorno {
+  animation: destaqueRetornoLinha 1.8s ease-out;
+}
+@keyframes destaqueRetornoLinha {
+  0%   { background-color: #dbeafe; }
+  70%  { background-color: #eff6ff; }
+  100% { background-color: transparent; }
+}
 
 td {
   padding: .75rem 1rem;
@@ -246,6 +273,13 @@ td {
   padding: 3.5rem 1rem;
   color: var(--cinza-600);
 }
+.estado-box p,
+.estado-box small {
+  max-width: 65ch;
+  margin-left: auto;
+  margin-right: auto;
+  line-height: 1.55;
+}
 .spinner {
   width: 36px; height: 36px;
   border: 3px solid var(--cinza-200);
@@ -255,3 +289,52 @@ td {
   margin: 0 auto .75rem;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Empty State Informativo com Próximo Passo ──────────────────── */
+.empty-state-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: .55rem;
+  padding: 1.5rem 1rem;
+  margin: 0 auto;
+  max-width: 520px;
+}
+
+.empty-state-icone {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--cinza-100);
+  color: var(--cinza-600);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: .15rem;
+}
+
+.empty-state-titulo {
+  font-size: .96rem;
+  font-weight: 700;
+  color: var(--cinza-800);
+  margin: 0;
+}
+
+.empty-state-desc {
+  font-size: .83rem;
+  color: var(--cinza-600);
+  max-width: 52ch;
+  line-height: 1.55;
+  margin: 0;
+}
+
+.empty-state-acoes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .55rem;
+  margin-top: .5rem;
+}

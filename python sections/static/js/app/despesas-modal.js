@@ -39,9 +39,72 @@ document.getElementById("edit-desp-destino")?.addEventListener("input", () => {
   atualizarContadorCaracteres("edit-desp-destino", "edit-desp-destino-contador", 500);
 });
 
+vincularLimpezaErroAoEditar(document.getElementById("form-despesa"));
+vincularLimpezaErroAoEditar(document.getElementById("form-editar-despesa"));
+
+function validarFormularioDespesa(prefixo) {
+  const form = document.getElementById(prefixo === "desp" ? "form-despesa" : "form-editar-despesa");
+  limparErrosFormulario(form);
+
+  const regras = [
+    {
+      id: `${prefixo}-descricao`,
+      valido: () => (document.getElementById(`${prefixo}-descricao`)?.value || "").trim().length > 0,
+      msg: "Informe uma descrição para identificar a despesa.",
+    },
+    {
+      id: `${prefixo}-valor`,
+      valido: () => parseValorMoedaInput(document.getElementById(`${prefixo}-valor`)?.value) > 0,
+      msg: "Informe um valor maior que R$ 0,00.",
+    },
+    {
+      id: `${prefixo}-data`,
+      valido: () => Boolean(document.getElementById(`${prefixo}-data`)?.value),
+      msg: "Selecione a data da compra.",
+    },
+    {
+      id: `${prefixo}-setor`,
+      valido: () => Boolean(document.getElementById(`${prefixo}-setor`)?.value),
+      msg: "Selecione o setor responsável pela compra.",
+    },
+    {
+      id: `${prefixo}-setor-destino`,
+      valido: () => Boolean(document.getElementById(`${prefixo}-setor-destino`)?.value),
+      msg: "Selecione o setor de destino da despesa.",
+    },
+    {
+      id: `${prefixo}-fornecedor`,
+      valido: () => Boolean(document.getElementById(`${prefixo}-fornecedor`)?.value),
+      msg: "Selecione o fornecedor.",
+    },
+    {
+      id: `${prefixo}-categoria`,
+      valido: () => Boolean(document.getElementById(`${prefixo}-categoria`)?.value),
+      msg: "Selecione a categoria da despesa.",
+    },
+  ];
+
+  let primeiroInvalido = null;
+  regras.forEach((r) => {
+    if (!r.valido()) {
+      mostrarErroCampo(r.id, r.msg, false);
+      if (!primeiroInvalido) primeiroInvalido = document.getElementById(r.id);
+    }
+  });
+
+  if (primeiroInvalido) {
+    primeiroInvalido.focus();
+    return false;
+  }
+  return true;
+}
+
 function abrirModalNovaDespesa() {
   const form = document.getElementById("form-despesa");
-  if (form) form.reset();
+  if (form) {
+    form.reset();
+    limparErrosFormulario(form);
+  }
 
   // Limpeza explícita dos campos de texto e valor com máscara padrão 0,00
   ["desp-descricao", "desp-destino"].forEach((id) => {
@@ -91,12 +154,9 @@ document.getElementById("btn-abrir-modal-gerir-categorias")?.addEventListener("c
 // ── Submit: Cadastrar Despesa ──────────────────────────────────────────
 document.getElementById("form-despesa").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!validarFormularioDespesa("desp")) return;
+
   const valorNumerico = parseValorMoedaInput(document.getElementById("desp-valor").value);
-  if (valorNumerico <= 0) {
-    avisarErro("O valor da despesa deve ser maior que R$ 0,00.");
-    document.getElementById("desp-valor")?.focus();
-    return;
-  }
 
   const btn = document.getElementById("btn-salvar-despesa");
   btn.disabled = true;
@@ -154,6 +214,8 @@ function abrirModalEditarDespesa(id) {
     return;
   }
 
+  limparErrosFormulario(document.getElementById("form-editar-despesa"));
+
   // Popular selects do modal de edição com as listas atuais
   const setoresCompradoresEdit = estado.setores.filter((s) => s.realiza_compras !== false || s.id === d.setor_id);
   popularSelect("edit-desp-setor", setoresCompradoresEdit, "id", "nome", "Selecione o setor...");
@@ -180,12 +242,9 @@ function abrirModalEditarDespesa(id) {
 
 document.getElementById("form-editar-despesa").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!validarFormularioDespesa("edit-desp")) return;
+
   const valorNumerico = parseValorMoedaInput(document.getElementById("edit-desp-valor").value);
-  if (valorNumerico <= 0) {
-    avisarErro("O valor da despesa deve ser maior que R$ 0,00.");
-    document.getElementById("edit-desp-valor")?.focus();
-    return;
-  }
 
   const id = document.getElementById("edit-desp-id").value;
   const btn = document.getElementById("btn-salvar-edicao-despesa");
@@ -219,7 +278,7 @@ document.getElementById("form-editar-despesa").addEventListener("submit", async 
     fecharModal("modal-editar-despesa");
 
     await carregarListasAuxiliares();
-    await carregarDadosView();
+    await carregarDadosView({ preservarScroll: true, silencioso: true, destacarId: Number(id) });
   } catch (err) {
     avisarErro(err.message);
   } finally {

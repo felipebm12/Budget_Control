@@ -94,6 +94,8 @@ async function abrirModalGerirUsuarios() {
 }
 
 async function carregarUsuarios() {
+  const scrollWrap = document.querySelector("#modal-gerir-usuarios .tabela-gestao-scroll");
+  const scrollTopAnterior = scrollWrap ? scrollWrap.scrollTop : 0;
   try {
     const res = await fetch("/api/usuarios");
     if (!res.ok) {
@@ -101,7 +103,19 @@ async function carregarUsuarios() {
       throw new Error(err.erro || "Falha ao carregar lista de usuários.");
     }
     estado.usuarios = await res.json();
-    renderTabelaUsuariosGestao(estado.usuarios);
+    const termo = (document.getElementById("busca-usuario-modal")?.value || "").toLowerCase().trim();
+    const lista = termo
+      ? estado.usuarios.filter(
+          (u) =>
+            (u.username || "").toLowerCase().includes(termo) ||
+            (u.nome_completo || "").toLowerCase().includes(termo) ||
+            (u.email || "").toLowerCase().includes(termo)
+        )
+      : estado.usuarios;
+    renderTabelaUsuariosGestao(lista);
+    if (scrollWrap) {
+      requestAnimationFrame(() => { scrollWrap.scrollTop = scrollTopAnterior; });
+    }
   } catch (err) {
     Swal.fire({ icon: "error", title: "Erro", text: err.message });
   }
@@ -113,7 +127,20 @@ function renderTabelaUsuariosGestao(usuarios) {
   tbody.innerHTML = "";
 
   if (!usuarios || usuarios.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding: 2rem; color: var(--cinza-600)">Nenhum usuário encontrado.</td></tr>`;
+    const termo = (document.getElementById("busca-usuario-modal")?.value || "").trim();
+    const acaoHtml = termo
+      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-usuario-modal'); if(i){i.value=''; renderTabelaUsuariosGestao(estado.usuarios); i.focus();}">Limpar busca</button>`
+      : `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-usuario')?.click()">+ Novo Usuário</button>`;
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="8" style="padding: 1.5rem 1rem; white-space: normal;">
+          <div class="empty-state-card">
+            <h3 class="empty-state-titulo">${termo ? `Nenhum usuário encontrado para "${escapeHtml(termo)}"` : "Nenhum usuário cadastrado"}</h3>
+            <p class="empty-state-desc">${termo ? "Verifique o termo digitado ou limpe a busca para visualizar todos os usuários." : "Cadastre o primeiro usuário para gerenciar acessos e permissões do sistema."}</p>
+            <div class="empty-state-acoes">${acaoHtml}</div>
+          </div>
+        </td>
+      </tr>`;
     return;
   }
 
@@ -147,7 +174,7 @@ function renderTabelaUsuariosGestao(usuarios) {
     const ehProprioUsuario = CURRENT_USER_ID !== null && u.id === CURRENT_USER_ID;
 
     const btnPermissoes = ehAdmin
-      ? `<button type="button" class="btn-icone" style="opacity:0.35; cursor:not-allowed;" title="Administradores já possuem todas as permissões">
+      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Administradores já possuem todas as permissões. Altere o perfil para Usuário para personalizar." onclick="avisarErro('Administradores já possuem acesso total. Altere o perfil para Usuário para personalizar permissões.')">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
          </button>`
       : `<button type="button" class="btn-icone btn-icone-edit" style="color:#2563eb;" title="Configurar permissões deste usuário" onclick="gerenciarPermissoesUsuario(${Number(u.id)})">
@@ -155,7 +182,7 @@ function renderTabelaUsuariosGestao(usuarios) {
          </button>`;
 
     const btnExcluir = ehProprioUsuario
-      ? `<button type="button" class="btn-icone" style="opacity:0.35; cursor:not-allowed;" title="Você não pode excluir sua própria conta conectada">
+      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Você não pode excluir sua própria conta conectada. Peça a outro administrador para fazê-lo." onclick="avisarErro('Você não pode excluir sua própria conta enquanto estiver conectado.')">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
          </button>`
       : `<button type="button" class="btn-icone btn-icone-del" title="Excluir usuário" onclick="confirmarExcluirUsuario(${Number(u.id)}, '${escapeJsAttr(u.username)}')">
@@ -175,14 +202,20 @@ function renderTabelaUsuariosGestao(usuarios) {
       <td style="text-align:center;">${badgeStatus}</td>
       <td style="color:var(--cinza-600); font-size:0.82rem;">${escapeHtml(u.ultimo_acesso)}</td>
       <td style="text-align:center; white-space:nowrap;">
-        ${btnPermissoes}
-        <button type="button" class="btn-icone btn-icone-edit" title="Editar dados e permissões do usuário" onclick="editarUsuario(${Number(u.id)}, '${escapeJsAttr(u.nome_completo)}', '${escapeJsAttr(u.tipo)}', ${Boolean(u.ativo)})">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        </button>
-        <button type="button" class="btn-icone btn-icone-key" title="Redefinir senha ou enviar link de recuperação por e-mail" onclick="redefinirSenhaUsuario(${Number(u.id)}, '${escapeJsAttr(u.username)}')">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-1.5 1.5L14 9l-1.5-1.5L10 10l1.5 1.5L9 14l-1.5-1.5L5 15l2 2-3 3 1 1 3-3 2 2 1-1-1.5-1.5L10 14l1.5 1.5L14 13l-1.5-1.5L15 9l2 2 4-4-2-2z"/></svg>
-        </button>
-        ${btnExcluir}
+        <div class="acoes-tabela">
+          <span class="acoes-tabela-rotina">
+            ${btnPermissoes}
+            <button type="button" class="btn-icone btn-icone-edit" title="Editar dados e permissões do usuário" onclick="editarUsuario(${Number(u.id)}, '${escapeJsAttr(u.nome_completo)}', '${escapeJsAttr(u.tipo)}', ${Boolean(u.ativo)})">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            </button>
+            <button type="button" class="btn-icone btn-icone-key" title="Redefinir senha ou enviar link de recuperação por e-mail" onclick="redefinirSenhaUsuario(${Number(u.id)}, '${escapeJsAttr(u.username)}')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-1.5 1.5L14 9l-1.5-1.5L10 10l1.5 1.5L9 14l-1.5-1.5L5 15l2 2-3 3 1 1 3-3 2 2 1-1-1.5-1.5L10 14l1.5 1.5L14 13l-1.5-1.5L15 9l2 2 4-4-2-2z"/></svg>
+            </button>
+          </span>
+          <span class="acoes-tabela-perigo">
+            ${btnExcluir}
+          </span>
+        </div>
       </td>
     `;
     frag.appendChild(tr);
@@ -207,7 +240,7 @@ async function gerenciarPermissoesUsuario(id) {
     width: 650,
     html: `
       <div style="text-align:left;">
-        <p style="font-size:0.8rem; color:var(--cinza-600); margin:0 0 0.5rem 0;">
+        <p style="font-size:0.8rem; color:var(--cinza-600); margin:0 0 0.5rem 0; max-width:65ch; line-height:1.5;">
           Escolha exatamente o que o usuário <strong>@${escapeHtml(u.username)}</strong> poderá fazer ou editar no sistema:
         </p>
         ${montarHtmlPainelPermissoes("swal-only-perm", u.permissoes, false)}
@@ -218,6 +251,7 @@ async function gerenciarPermissoesUsuario(id) {
     confirmButtonText: "Salvar Permissões",
     cancelButtonText: "Cancelar",
     confirmButtonColor: "var(--primaria)",
+    reverseButtons: true,
     preConfirm: () => coletarPermissoesDoPainel("swal-only-perm"),
   });
 
@@ -330,13 +364,16 @@ if (btnNovoUsuario) {
             }
           });
         }
+        vincularLimpezaErroAoEditar(Swal.getHtmlContainer());
       },
       focusConfirm: false,
       showCancelButton: true,
       confirmButtonText: "Cadastrar Usuário",
       cancelButtonText: "Cancelar",
       confirmButtonColor: "var(--primaria)",
+      reverseButtons: true,
       preConfirm: () => {
+        limparErrosFormulario(Swal.getHtmlContainer());
         const username = (document.getElementById("swal-novo-user-login")?.value || "").trim().toLowerCase();
         const nomeCompleto = (document.getElementById("swal-novo-user-nome")?.value || "").trim();
         const email = (document.getElementById("swal-novo-user-email")?.value || "").trim().toLowerCase();
@@ -346,31 +383,31 @@ if (btnNovoUsuario) {
         const permissoes = coletarPermissoesDoPainel("swal-novo-user");
 
         if (!username) {
-          Swal.showValidationMessage("O login (username) é obrigatório.");
+          mostrarErroCampo("swal-novo-user-login", "Informe o login (username) do usuário.", true);
           return false;
         }
         if (username.length < 3) {
-          Swal.showValidationMessage("O login deve ter pelo menos 3 caracteres.");
+          mostrarErroCampo("swal-novo-user-login", "O login deve ter pelo menos 3 caracteres.", true);
           return false;
         }
         if (!/^[a-z0-9]+$/.test(username)) {
-          Swal.showValidationMessage("O login deve conter apenas letras e números (sem símbolos ou espaços).");
+          mostrarErroCampo("swal-novo-user-login", "Use apenas letras e números, sem símbolos ou espaços.", true);
           return false;
         }
         if (!nomeCompleto) {
-          Swal.showValidationMessage("O nome completo é obrigatório.");
+          mostrarErroCampo("swal-novo-user-nome", "Informe o nome completo do usuário.", true);
           return false;
         }
         if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-          Swal.showValidationMessage("Informe um endereço de e-mail válido.");
+          mostrarErroCampo("swal-novo-user-email", "Informe um endereço de e-mail válido (ex: nome@empresa.com).", true);
           return false;
         }
         if (!senha || senha.length < 8) {
-          Swal.showValidationMessage("A senha deve ter no mínimo 8 caracteres.");
+          mostrarErroCampo("swal-novo-user-senha", "A senha deve ter no mínimo 8 caracteres.", true);
           return false;
         }
         if (senha !== confirmar) {
-          Swal.showValidationMessage("A senha e a confirmação não conferem.");
+          mostrarErroCampo("swal-novo-user-confirmar", "As senhas não conferem. Digite a mesma senha novamente.", true);
           return false;
         }
         return { username, nome_completo: nomeCompleto, email, tipo, senha, permissoes };
@@ -446,13 +483,16 @@ async function editarUsuario(id, nomeAtual, tipoAtual, ativoAtual) {
     `,
     didOpen: () => {
       vincularTogglePerfilPermissoes("swal-edit-user-tipo", "swal-edit-user");
+      vincularLimpezaErroAoEditar(Swal.getHtmlContainer());
     },
     focusConfirm: false,
     showCancelButton: true,
     confirmButtonText: "Salvar Alterações",
     cancelButtonText: "Cancelar",
     confirmButtonColor: "var(--primaria)",
+    reverseButtons: true,
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nomeCompleto = (document.getElementById("swal-edit-user-nome")?.value || "").trim();
       const email = (document.getElementById("swal-edit-user-email")?.value || "").trim().toLowerCase();
       const tipo = ehProprio ? tipoAtual : document.getElementById("swal-edit-user-tipo")?.value || "usuario";
@@ -460,11 +500,11 @@ async function editarUsuario(id, nomeAtual, tipoAtual, ativoAtual) {
       const permissoes = coletarPermissoesDoPainel("swal-edit-user");
 
       if (!nomeCompleto) {
-        Swal.showValidationMessage("O nome completo é obrigatório.");
+        mostrarErroCampo("swal-edit-user-nome", "Informe o nome completo do usuário.", true);
         return false;
       }
       if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-        Swal.showValidationMessage("Informe um endereço de e-mail válido.");
+        mostrarErroCampo("swal-edit-user-email", "Informe um endereço de e-mail válido (ex: nome@empresa.com).", true);
         return false;
       }
       return { nome_completo: nomeCompleto, email, tipo, ativo, permissoes };
@@ -554,22 +594,25 @@ async function redefinirSenhaUsuario(id, username) {
           enviarLinkResetPorEmailAdmin(id, emailUser);
         });
       }
+      vincularLimpezaErroAoEditar(Swal.getHtmlContainer());
     },
     focusConfirm: false,
     showCancelButton: true,
     confirmButtonText: "Salvar Senha Manual",
     cancelButtonText: "Cancelar",
-    confirmButtonColor: "#f59e0b",
+    confirmButtonColor: "var(--primaria)",
+    reverseButtons: true,
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const novaSenha = document.getElementById("swal-reset-senha")?.value || "";
       const confirmar = document.getElementById("swal-reset-confirmar")?.value || "";
 
       if (!novaSenha || novaSenha.length < 8) {
-        Swal.showValidationMessage("A nova senha deve ter no mínimo 8 caracteres.");
+        mostrarErroCampo("swal-reset-senha", "A nova senha deve ter no mínimo 8 caracteres.", true);
         return false;
       }
       if (novaSenha !== confirmar) {
-        Swal.showValidationMessage("A nova senha e a confirmação não conferem.");
+        mostrarErroCampo("swal-reset-confirmar", "As senhas não conferem. Digite exatamente a mesma senha.", true);
         return false;
       }
       return { nova_senha: novaSenha, confirmar };
@@ -650,25 +693,28 @@ if (btnTrocarSenha) {
       confirmButtonText: "Salvar Nova Senha",
       cancelButtonText: "Cancelar",
       confirmButtonColor: "var(--primaria)",
+      reverseButtons: true,
       didOpen: () => {
         const inputAtual = document.getElementById("swal-senha-atual");
         if (inputAtual) inputAtual.focus();
+        vincularLimpezaErroAoEditar(Swal.getHtmlContainer());
       },
       preConfirm: () => {
+        limparErrosFormulario(Swal.getHtmlContainer());
         const senhaAtual = (document.getElementById("swal-senha-atual")?.value || "").trim();
         const novaSenha = document.getElementById("swal-nova-senha")?.value || "";
         const confirmar = document.getElementById("swal-confirmar-senha")?.value || "";
 
-        if (!senhaAtual || !novaSenha || !confirmar) {
-          Swal.showValidationMessage("Por favor, preencha todos os campos.");
-          return false;
-        }
-        if (novaSenha !== confirmar) {
-          Swal.showValidationMessage("A nova senha e a confirmação não conferem.");
+        if (!senhaAtual) {
+          mostrarErroCampo("swal-senha-atual", "Informe sua senha atual.", true);
           return false;
         }
         if (novaSenha.length < 8) {
-          Swal.showValidationMessage("A nova senha deve ter no mínimo 8 caracteres.");
+          mostrarErroCampo("swal-nova-senha", "A nova senha deve ter no mínimo 8 caracteres.", true);
+          return false;
+        }
+        if (!confirmar || novaSenha !== confirmar) {
+          mostrarErroCampo("swal-confirmar-senha", "As senhas não conferem. Digite exatamente a mesma senha.", true);
           return false;
         }
         return { senha_atual: senhaAtual, nova_senha: novaSenha, confirmar: confirmar };

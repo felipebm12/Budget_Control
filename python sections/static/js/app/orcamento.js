@@ -1,15 +1,58 @@
 // ── Orçamento por Setor ────────────────────────────────────────────────
 
+function atualizarStepperOrcamento(etapa) {
+  const meta = document.getElementById("orc-stepper-meta");
+  if (meta) meta.textContent = `Etapa ${etapa} de 3`;
+  document.querySelectorAll("#orc-stepper .orc-step").forEach((li) => {
+    const num = Number(li.getAttribute("data-step"));
+    const numEl = li.querySelector(".orc-step-num");
+    li.classList.remove("ativa", "concluida");
+    li.removeAttribute("aria-current");
+    if (num < etapa) {
+      li.classList.add("concluida");
+      if (numEl) numEl.textContent = "✓";
+    } else if (num === etapa) {
+      li.classList.add("ativa");
+      li.setAttribute("aria-current", "step");
+      if (numEl) numEl.textContent = String(num);
+    } else {
+      if (numEl) numEl.textContent = String(num);
+    }
+  });
+}
+
 // Tabs do modal de orçamento
 document.querySelectorAll(".orc-tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const tab = btn.getAttribute("data-tab");
-    document.querySelectorAll(".orc-tab-btn").forEach((b) => b.classList.remove("ativo"));
+    document.querySelectorAll(".orc-tab-btn").forEach((b) => {
+      b.classList.remove("ativo");
+      b.setAttribute("aria-selected", "false");
+    });
     document.querySelectorAll(".orc-tab-painel").forEach((p) => p.classList.remove("ativo"));
     btn.classList.add("ativo");
+    btn.setAttribute("aria-selected", "true");
     document.getElementById(`orc-tab-${tab}`).classList.add("ativo");
+    if (tab === "resumo") {
+      atualizarStepperOrcamento(3);
+    } else {
+      atualizarStepperOrcamento(estado.mesesOrcamentoAtual && estado.mesesOrcamentoAtual.length > 0 ? 2 : 1);
+    }
   });
 });
+
+function atualizarEstadoBotaoCarregarOrcamento() {
+  const sel = document.getElementById("orc-sel-setor");
+  const btn = document.getElementById("btn-carregar-orcamentos");
+  const dica = document.getElementById("orc-dica-carregar");
+  if (!sel || !btn) return;
+  const temSetor = Boolean(sel.value);
+  btn.disabled = !temSetor;
+  btn.setAttribute("aria-disabled", temSetor ? "false" : "true");
+  if (dica) dica.style.display = temSetor ? "none" : "block";
+}
+
+document.getElementById("orc-sel-setor")?.addEventListener("change", atualizarEstadoBotaoCarregarOrcamento);
 
 function popularSelectOrcamento() {
   const sel = document.getElementById("orc-sel-setor");
@@ -24,9 +67,13 @@ function popularSelectOrcamento() {
       sel.appendChild(opt);
     });
   if (valorAtual) sel.value = valorAtual;
+  atualizarEstadoBotaoCarregarOrcamento();
 }
 
+vincularLimpezaErroAoEditar(document.getElementById("modal-orcamento-setor"));
+
 function abrirModalOrcamentoSetor() {
+  limparErrosFormulario(document.getElementById("modal-orcamento-setor"));
   // Inicializar campos
   const anoAtual = new Date().getFullYear();
   document.getElementById("orc-sel-ano").value = anoAtual;
@@ -34,10 +81,18 @@ function abrirModalOrcamentoSetor() {
   popularSelectOrcamento();
 
   // Garantir que a aba de definição esteja ativa ao abrir
-  document.querySelectorAll(".orc-tab-btn").forEach((b) => b.classList.remove("ativo"));
+  document.querySelectorAll(".orc-tab-btn").forEach((b) => {
+    b.classList.remove("ativo");
+    b.setAttribute("aria-selected", "false");
+  });
   document.querySelectorAll(".orc-tab-painel").forEach((p) => p.classList.remove("ativo"));
-  document.querySelector('.orc-tab-btn[data-tab="mensal"]').classList.add("ativo");
+  const tabMensal = document.querySelector('.orc-tab-btn[data-tab="mensal"]');
+  if (tabMensal) {
+    tabMensal.classList.add("ativo");
+    tabMensal.setAttribute("aria-selected", "true");
+  }
   document.getElementById("orc-tab-mensal").classList.add("ativo");
+  atualizarStepperOrcamento(1);
 
   document.getElementById("modal-orcamento-setor").classList.add("aberto");
 }
@@ -46,14 +101,19 @@ async function carregarOrcamentosMensal() {
   const setorId = document.getElementById("orc-sel-setor").value;
   const ano = parseInt(document.getElementById("orc-sel-ano").value, 10);
 
+  limparErroCampo("orc-sel-setor");
+  limparErroCampo("orc-sel-ano");
+
+  let temErro = false;
   if (!setorId) {
-    avisarErro("Selecione um setor antes de carregar.");
-    return;
+    mostrarErroCampo("orc-sel-setor", "Selecione um setor para carregar os orçamentos.", true);
+    temErro = true;
   }
   if (!ano || ano < 2020 || ano > 2035) {
-    avisarErro("Informe um ano válido (2020–2035).");
-    return;
+    mostrarErroCampo("orc-sel-ano", "Informe um ano entre 2020 e 2035.", !temErro);
+    temErro = true;
   }
+  if (temErro) return;
 
   const grade = document.getElementById("orc-grade-meses");
   grade.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:2rem; color:var(--cinza-600);"><div class="spinner" style="margin:0 auto .5rem;"></div>Carregando orçamentos...</div>';
@@ -69,6 +129,7 @@ async function carregarOrcamentosMensal() {
 
     document.getElementById("orc-barra-opcoes").style.display = "flex";
     estado.mesesOrcamentoAtual = data.meses || [];
+    atualizarStepperOrcamento(2);
     renderGradeOrcamentos(data.meses, parseInt(setorId), ano);
   } catch (e) {
     grade.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:2rem; color:var(--vermelho);">Erro ao conectar ao servidor.</div>`;
@@ -290,9 +351,10 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 async function carregarResumoOrcamentos() {
+  limparErroCampo("orc-resumo-ano");
   const ano = parseInt(document.getElementById("orc-resumo-ano").value, 10);
   if (!ano || ano < 2020 || ano > 2035) {
-    avisarErro("Informe um ano válido (2020–2035).");
+    mostrarErroCampo("orc-resumo-ano", "Informe um ano entre 2020 e 2035.", true);
     return;
   }
 

@@ -84,10 +84,82 @@ body.login-page {
   margin-top: 2px;
 }
 
+.auth-stepper {
+  margin-bottom: 1.15rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--cinza-50);
+  border: 1px solid var(--cinza-200);
+  border-radius: 10px;
+}
+
+.auth-stepper-meta {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cinza-500);
+  margin-bottom: 0.5rem;
+}
+
+.auth-stepper-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.45rem;
+}
+
+.auth-step {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: var(--cinza-400);
+}
+
+.auth-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--cinza-300);
+  background: #ffffff;
+  color: var(--cinza-500);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.auth-step.ativa {
+  color: var(--primaria);
+  font-weight: 700;
+}
+
+.auth-step.ativa .auth-step-num {
+  background: var(--primaria);
+  border-color: var(--primaria);
+  color: #ffffff;
+}
+
+.auth-step.concluida {
+  color: var(--verde-hover);
+}
+
+.auth-step.concluida .auth-step-num {
+  background: var(--verde-bg);
+  border-color: var(--verde-hover);
+  color: var(--verde-hover);
+}
+
 .reset-descricao {
   font-size: 0.85rem;
   color: var(--cinza-600);
-  line-height: 1.5;
+  line-height: 1.55;
+  max-width: 65ch;
   margin-bottom: 1.25rem;
 }
 
@@ -126,6 +198,39 @@ body.login-page {
   border-color: var(--primaria);
   background: #ffffff;
   box-shadow: 0 0 0 3px rgba(5, 3, 0, 0.1);
+}
+
+.login-input-wrap input.campo-invalido {
+  border-color: var(--vermelho);
+  background: #fffafa;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+
+.campo-erro-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--vermelho);
+  line-height: 1.4;
+}
+
+.campo-erro-msg::before {
+  content: "!";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vermelho);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: 0.1rem;
 }
 
 /* Input senha com botão de toggle */

@@ -46,7 +46,7 @@
     {% endif %}
 
     <!-- Formulário -->
-    <form method="POST" action="/login" id="form-login">
+    <form method="POST" action="/login" id="form-login" novalidate>
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
       <div class="login-form-grupo">
         <label for="username">Usuário</label>
@@ -120,6 +120,34 @@
       icoAberto.style.display  = visivel ? 'none' : '';
     });
 
+    // Validação inline explicativa junto ao campo
+    function mostrarErroAuth(input, msg) {
+      input.classList.add('campo-invalido');
+      input.setAttribute('aria-invalid', 'true');
+      const wrap = input.closest('.login-input-wrap') || input;
+      let err = wrap.nextElementSibling;
+      if (!err || !err.classList.contains('campo-erro-msg')) {
+        err = document.createElement('span');
+        err.className = 'campo-erro-msg';
+        err.setAttribute('role', 'alert');
+        wrap.insertAdjacentElement('afterend', err);
+      }
+      err.textContent = msg;
+    }
+
+    function limparErroAuth(input) {
+      input.classList.remove('campo-invalido');
+      input.removeAttribute('aria-invalid');
+      const wrap = input.closest('.login-input-wrap') || input;
+      const err = wrap.nextElementSibling;
+      if (err && err.classList.contains('campo-erro-msg')) err.remove();
+    }
+
+    const inputUser = document.getElementById('username');
+    [inputUser, inputSenha].forEach((el) => {
+      el.addEventListener('input', () => limparErroAuth(el));
+    });
+
     // Shake no card se houver erro
     {% if erro %}
     const card = document.getElementById('login-card');
@@ -127,8 +155,22 @@
     card.addEventListener('animationend', () => card.classList.remove('shake'), { once: true });
     {% endif %}
 
-    // Feedback de loading no botão
-    document.getElementById('form-login').addEventListener('submit', function () {
+    // Validação inline e feedback de loading no botão
+    document.getElementById('form-login').addEventListener('submit', function (e) {
+      let primeiroErro = null;
+      if (!inputUser.value.trim()) {
+        mostrarErroAuth(inputUser, 'Informe seu nome de usuário para entrar.');
+        primeiroErro = primeiroErro || inputUser;
+      }
+      if (!inputSenha.value) {
+        mostrarErroAuth(inputSenha, 'Informe sua senha de acesso.');
+        primeiroErro = primeiroErro || inputSenha;
+      }
+      if (primeiroErro) {
+        e.preventDefault();
+        primeiroErro.focus();
+        return;
+      }
       const btn = document.getElementById('btn-login');
       btn.disabled = true;
       btn.textContent = 'Entrando...';

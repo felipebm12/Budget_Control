@@ -1,6 +1,24 @@
+// ── Helper: Preservar posição de scroll e busca nos modais de gestão ──
+function atualizarTabelaEntidadePreservandoContexto(modalId, buscaInputId, listaCompleta, renderFn) {
+  const scrollWrap = document.querySelector(`#${modalId} .tabela-gestao-scroll`);
+  const scrollTopAnterior = scrollWrap ? scrollWrap.scrollTop : 0;
+  const termo = (document.getElementById(buscaInputId)?.value || "").toLowerCase().trim();
+  const filtrada = termo
+    ? (listaCompleta || []).filter(
+        (item) =>
+          (item.nome || "").toLowerCase().includes(termo) ||
+          (item.descricao && item.descricao.toLowerCase().includes(termo))
+      )
+    : (listaCompleta || []);
+  renderFn(filtrada);
+  if (scrollWrap) {
+    requestAnimationFrame(() => { scrollWrap.scrollTop = scrollTopAnterior; });
+  }
+}
+
 // ── Gestão de Setores ──────────────────────────────────────────────────
 function abrirModalGerirSetores() {
-  renderTabelaSetoresGestao(estado.setores);
+  atualizarTabelaEntidadePreservandoContexto("modal-gerir-setores", "busca-setor-modal", estado.setores, renderTabelaSetoresGestao);
   document.getElementById("modal-gerir-setores").classList.add("aberto");
 }
 
@@ -9,7 +27,22 @@ function renderTabelaSetoresGestao(setores) {
   tbody.innerHTML = "";
 
   if (!setores || setores.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding: 2rem; color: var(--cinza-600)">Nenhum setor cadastrado.</td></tr>`;
+    const termo = (document.getElementById("busca-setor-modal")?.value || "").trim();
+    const acaoHtml = termo
+      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-setor-modal'); if(i){i.value=''; renderTabelaSetoresGestao(estado.setores); i.focus();}">Limpar busca</button>`
+      : (temPermissao("setores_gerenciar")
+          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-setor-inline')?.click()">+ Novo Setor</button>`
+          : "");
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" style="padding: 1.5rem 1rem; white-space: normal;">
+          <div class="empty-state-card">
+            <h3 class="empty-state-titulo">${termo ? `Nenhum setor encontrado para "${escapeHtml(termo)}"` : "Nenhum setor cadastrado ainda"}</h3>
+            <p class="empty-state-desc">${termo ? "Verifique o termo digitado ou limpe a busca para listar todos os setores." : "Cadastre departamentos ou centros de custo para organizar suas despesas e orçamentos."}</p>
+            ${acaoHtml ? `<div class="empty-state-acoes">${acaoHtml}</div>` : ""}
+          </div>
+        </td>
+      </tr>`;
     return;
   }
 
@@ -18,17 +51,28 @@ function renderTabelaSetoresGestao(setores) {
   setores.forEach((s) => {
     const tr = document.createElement("tr");
     const realizaCompras = s.realiza_compras !== false;
+    const qtdDesp = Number(s.total_despesas || 0);
     const badgeCompras = realizaCompras
       ? `<span class="badge badge-ok" title="Habilitado para realizar compras (aparece em Setor Responsável e Setor de Destino)">Sim</span>`
       : `<span class="badge" style="background:var(--cinza-100); color:var(--cinza-600);" title="Apenas recebe compras (aparece somente em Setor de Destino)">Não</span>`;
 
+    const btnDelAttrs = qtdDesp > 0
+      ? `class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Possui ${qtdDesp} despesa(s) vinculada(s). Remova ou reatribua para liberar a exclusão."`
+      : `class="btn-icone btn-icone-del" title="Excluir setor"`;
+
     const acoesHtml = podeGerirSetores
-      ? `<button type="button" class="btn-icone btn-icone-edit" title="Editar setor" onclick="editarSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', '${escapeJsAttr(s.descricao)}', ${realizaCompras})">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-         </button>
-         <button type="button" class="btn-icone btn-icone-del" title="Excluir setor" onclick="confirmarExcluirSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', ${Number(s.total_despesas || 0)})">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-         </button>`
+      ? `<div class="acoes-tabela">
+           <span class="acoes-tabela-rotina">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar setor" onclick="editarSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', '${escapeJsAttr(s.descricao)}', ${realizaCompras})">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+             </button>
+           </span>
+           <span class="acoes-tabela-perigo">
+             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', ${qtdDesp})">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+             </button>
+           </span>
+         </div>`
       : `<span style="color:var(--cinza-400); font-size:0.75rem;">Somente leitura</span>`;
 
     tr.innerHTML = `
@@ -72,13 +116,16 @@ document.getElementById("btn-abrir-novo-setor-inline").addEventListener("click",
     showCancelButton: true,
     confirmButtonText: 'Cadastrar Setor',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#DB7E04',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-novo-setor-nome').value.trim();
       const desc = document.getElementById('swal-novo-setor-desc').value.trim();
       const realiza_compras = document.getElementById('swal-novo-setor-compras').checked;
       if (!nome) {
-        Swal.showValidationMessage('O nome do setor é obrigatório');
+        mostrarErroCampo('swal-novo-setor-nome', 'Informe o nome do setor.', true);
         return false;
       }
       return { nome, descricao: desc, realiza_compras };
@@ -97,7 +144,7 @@ document.getElementById("btn-abrir-novo-setor-inline").addEventListener("click",
     if (res.ok && data.sucesso) {
       avisarSucesso(`Setor "${formValues.nome}" cadastrado com sucesso!`);
       await carregarListasAuxiliares();
-      renderTabelaSetoresGestao(estado.setores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-setores", "busca-setor-modal", estado.setores, renderTabelaSetoresGestao);
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao cadastrar setor.', 'error');
     }
@@ -124,13 +171,16 @@ async function editarSetor(id, nomeAtual, descAtual, realizaComprasAtual = true)
     showCancelButton: true,
     confirmButtonText: 'Salvar Alterações',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#DB7E04',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-edit-setor-nome').value.trim();
       const desc = document.getElementById('swal-edit-setor-desc').value.trim();
       const realiza_compras = document.getElementById('swal-edit-setor-compras').checked;
       if (!nome) {
-        Swal.showValidationMessage('O nome do setor é obrigatório');
+        mostrarErroCampo('swal-edit-setor-nome', 'Informe o nome do setor.', true);
         return false;
       }
       return { nome, descricao: desc, realiza_compras };
@@ -149,7 +199,7 @@ async function editarSetor(id, nomeAtual, descAtual, realizaComprasAtual = true)
     if (res.ok && data.sucesso) {
       avisarSucesso('Setor atualizado com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaSetoresGestao(estado.setores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-setores", "busca-setor-modal", estado.setores, renderTabelaSetoresGestao);
       carregarDadosView();
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao atualizar.', 'error');
@@ -191,7 +241,7 @@ async function confirmarExcluirSetor(id, nome, qtdDespesas) {
     if (res.ok && data.sucesso) {
       avisarSucesso(data.mensagem || 'Setor excluído com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaSetoresGestao(estado.setores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-setores", "busca-setor-modal", estado.setores, renderTabelaSetoresGestao);
       carregarDadosView();
     } else {
       Swal.fire({ icon: 'error', title: 'Não foi possível excluir', text: data.erro || 'Erro desconhecido.' });
@@ -203,7 +253,7 @@ async function confirmarExcluirSetor(id, nome, qtdDespesas) {
 
 // ── Gestão de Fornecedores ─────────────────────────────────────────────
 function abrirModalGerirFornecedores() {
-  renderTabelaFornecedoresGestao(estado.fornecedores);
+  atualizarTabelaEntidadePreservandoContexto("modal-gerir-fornecedores", "busca-fornecedor-modal", estado.fornecedores, renderTabelaFornecedoresGestao);
   document.getElementById("modal-gerir-fornecedores").classList.add("aberto");
 }
 
@@ -212,7 +262,22 @@ function renderTabelaFornecedoresGestao(fornecedores) {
   tbody.innerHTML = "";
 
   if (!fornecedores || fornecedores.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 2rem; color: var(--cinza-600)">Nenhum fornecedor cadastrado.</td></tr>`;
+    const termo = (document.getElementById("busca-fornecedor-modal")?.value || "").trim();
+    const acaoHtml = termo
+      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-fornecedor-modal'); if(i){i.value=''; renderTabelaFornecedoresGestao(estado.fornecedores); i.focus();}">Limpar busca</button>`
+      : (temPermissao("fornecedores_gerenciar")
+          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-fornecedor-inline')?.click()">+ Novo Fornecedor</button>`
+          : "");
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" style="padding: 1.5rem 1rem; white-space: normal;">
+          <div class="empty-state-card">
+            <h3 class="empty-state-titulo">${termo ? `Nenhum fornecedor encontrado para "${escapeHtml(termo)}"` : "Nenhum fornecedor cadastrado ainda"}</h3>
+            <p class="empty-state-desc">${termo ? "Verifique o termo digitado ou limpe a busca para listar todos os fornecedores." : "Cadastre parceiros comerciais e fornecedores para vinculá-los aos lançamentos de despesas."}</p>
+            ${acaoHtml ? `<div class="empty-state-acoes">${acaoHtml}</div>` : ""}
+          </div>
+        </td>
+      </tr>`;
     return;
   }
 
@@ -220,13 +285,24 @@ function renderTabelaFornecedoresGestao(fornecedores) {
   const frag = document.createDocumentFragment();
   fornecedores.forEach((f) => {
     const tr = document.createElement("tr");
+    const qtdDesp = Number(f.total_despesas || 0);
+    const btnDelAttrs = qtdDesp > 0
+      ? `class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Possui ${qtdDesp} despesa(s) vinculada(s). Remova ou reatribua para liberar a exclusão."`
+      : `class="btn-icone btn-icone-del" title="Excluir fornecedor"`;
+
     const acoesHtml = podeGerirFornecedores
-      ? `<button type="button" class="btn-icone btn-icone-edit" title="Editar fornecedor" onclick="editarFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', '${escapeJsAttr(f.descricao)}')">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-         </button>
-         <button type="button" class="btn-icone btn-icone-del" title="Excluir fornecedor" onclick="confirmarExcluirFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', ${Number(f.total_despesas || 0)})">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-         </button>`
+      ? `<div class="acoes-tabela">
+           <span class="acoes-tabela-rotina">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar fornecedor" onclick="editarFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', '${escapeJsAttr(f.descricao)}')">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+             </button>
+           </span>
+           <span class="acoes-tabela-perigo">
+             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', ${qtdDesp})">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+             </button>
+           </span>
+         </div>`
       : `<span style="color:var(--cinza-400); font-size:0.75rem;">Somente leitura</span>`;
 
     tr.innerHTML = `
@@ -265,12 +341,15 @@ document.getElementById("btn-abrir-novo-fornecedor-inline").addEventListener("cl
     showCancelButton: true,
     confirmButtonText: 'Cadastrar',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#DB7E04',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-novo-forn-nome').value.trim();
       const desc = document.getElementById('swal-novo-forn-desc').value.trim();
       if (!nome) {
-        Swal.showValidationMessage('O nome do fornecedor é obrigatório');
+        mostrarErroCampo('swal-novo-forn-nome', 'Informe o nome do fornecedor.', true);
         return false;
       }
       return { nome, descricao: desc };
@@ -289,7 +368,7 @@ document.getElementById("btn-abrir-novo-fornecedor-inline").addEventListener("cl
     if (res.ok && data.sucesso) {
       avisarSucesso(`Fornecedor "${formValues.nome}" cadastrado com sucesso!`);
       await carregarListasAuxiliares();
-      renderTabelaFornecedoresGestao(estado.fornecedores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-fornecedores", "busca-fornecedor-modal", estado.fornecedores, renderTabelaFornecedoresGestao);
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao cadastrar.', 'error');
     }
@@ -312,12 +391,15 @@ async function editarFornecedor(id, nomeAtual, descAtual) {
     showCancelButton: true,
     confirmButtonText: 'Salvar Alterações',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#DB7E04',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-edit-forn-nome').value.trim();
       const desc = document.getElementById('swal-edit-forn-desc').value.trim();
       if (!nome) {
-        Swal.showValidationMessage('O nome do fornecedor é obrigatório');
+        mostrarErroCampo('swal-edit-forn-nome', 'Informe o nome do fornecedor.', true);
         return false;
       }
       return { nome, descricao: desc };
@@ -336,7 +418,7 @@ async function editarFornecedor(id, nomeAtual, descAtual) {
     if (res.ok && data.sucesso) {
       avisarSucesso('Fornecedor atualizado com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaFornecedoresGestao(estado.fornecedores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-fornecedores", "busca-fornecedor-modal", estado.fornecedores, renderTabelaFornecedoresGestao);
       carregarDadosView();
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao atualizar.', 'error');
@@ -378,7 +460,7 @@ async function confirmarExcluirFornecedor(id, nome, qtdDespesas) {
     if (res.ok && data.sucesso) {
       avisarSucesso(data.mensagem || 'Fornecedor excluído com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaFornecedoresGestao(estado.fornecedores);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-fornecedores", "busca-fornecedor-modal", estado.fornecedores, renderTabelaFornecedoresGestao);
       carregarDadosView();
     } else {
       Swal.fire({ icon: 'error', title: 'Não foi possível excluir', text: data.erro || 'Erro desconhecido.' });
@@ -399,7 +481,22 @@ function renderTabelaCategoriasGestao(categorias) {
   tbody.innerHTML = "";
 
   if (!categorias || categorias.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 2rem; color: var(--cinza-600)">Nenhuma categoria cadastrada.</td></tr>`;
+    const termo = (document.getElementById("busca-categoria-modal")?.value || "").trim();
+    const acaoHtml = termo
+      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-categoria-modal'); if(i){i.value=''; renderTabelaCategoriasGestao(estado.categorias); i.focus();}">Limpar busca</button>`
+      : (temPermissao("categorias_gerenciar")
+          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-nova-categoria-inline')?.click()">+ Nova Categoria</button>`
+          : "");
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" style="padding: 1.5rem 1rem; white-space: normal;">
+          <div class="empty-state-card">
+            <h3 class="empty-state-titulo">${termo ? `Nenhuma categoria encontrada para "${escapeHtml(termo)}"` : "Nenhuma categoria cadastrada ainda"}</h3>
+            <p class="empty-state-desc">${termo ? "Verifique o termo digitado ou limpe a busca para listar todas as categorias." : "Cadastre rubricas e classificações para categorizar os gastos da empresa."}</p>
+            ${acaoHtml ? `<div class="empty-state-acoes">${acaoHtml}</div>` : ""}
+          </div>
+        </td>
+      </tr>`;
     return;
   }
 
@@ -407,13 +504,24 @@ function renderTabelaCategoriasGestao(categorias) {
   const frag = document.createDocumentFragment();
   categorias.forEach((c) => {
     const tr = document.createElement("tr");
+    const qtdDesp = Number(c.total_despesas || 0);
+    const btnDelAttrs = qtdDesp > 0
+      ? `class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Possui ${qtdDesp} despesa(s) vinculada(s). Remova ou reatribua para liberar a exclusão."`
+      : `class="btn-icone btn-icone-del" title="Excluir categoria"`;
+
     const acoesHtml = podeGerirCategorias
-      ? `<button type="button" class="btn-icone btn-icone-edit" title="Editar categoria" onclick="editarCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', '${escapeJsAttr(c.descricao)}')">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-         </button>
-         <button type="button" class="btn-icone btn-icone-del" title="Excluir categoria" onclick="confirmarExcluirCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', ${Number(c.total_despesas || 0)})">
-           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-         </button>`
+      ? `<div class="acoes-tabela">
+           <span class="acoes-tabela-rotina">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar categoria" onclick="editarCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', '${escapeJsAttr(c.descricao)}')">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+             </button>
+           </span>
+           <span class="acoes-tabela-perigo">
+             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', ${qtdDesp})">
+               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+             </button>
+           </span>
+         </div>`
       : `<span style="color:var(--cinza-400); font-size:0.75rem;">Somente leitura</span>`;
 
     tr.innerHTML = `
@@ -452,12 +560,15 @@ document.getElementById("btn-abrir-nova-categoria-inline").addEventListener("cli
     showCancelButton: true,
     confirmButtonText: 'Cadastrar Categoria',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#7c3aed',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-nova-cat-nome').value.trim();
       const desc = document.getElementById('swal-nova-cat-desc').value.trim();
       if (!nome) {
-        Swal.showValidationMessage('O nome da categoria é obrigatório');
+        mostrarErroCampo('swal-nova-cat-nome', 'Informe o nome da categoria.', true);
         return false;
       }
       return { nome, descricao: desc };
@@ -476,7 +587,7 @@ document.getElementById("btn-abrir-nova-categoria-inline").addEventListener("cli
     if (res.ok && data.sucesso) {
       avisarSucesso(`Categoria "${formValues.nome}" cadastrada com sucesso!`);
       await carregarListasAuxiliares();
-      renderTabelaCategoriasGestao(estado.categorias);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-categorias", "busca-categoria-modal", estado.categorias, renderTabelaCategoriasGestao);
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao cadastrar categoria.', 'error');
     }
@@ -499,12 +610,15 @@ async function editarCategoria(id, nomeAtual, descAtual) {
     showCancelButton: true,
     confirmButtonText: 'Salvar Alterações',
     cancelButtonText: 'Cancelar',
-    confirmButtonColor: '#7c3aed',
+    confirmButtonColor: 'var(--primaria)',
+    reverseButtons: true,
+    didOpen: () => vincularLimpezaErroAoEditar(Swal.getHtmlContainer()),
     preConfirm: () => {
+      limparErrosFormulario(Swal.getHtmlContainer());
       const nome = document.getElementById('swal-edit-cat-nome').value.trim();
       const desc = document.getElementById('swal-edit-cat-desc').value.trim();
       if (!nome) {
-        Swal.showValidationMessage('O nome da categoria é obrigatório');
+        mostrarErroCampo('swal-edit-cat-nome', 'Informe o nome da categoria.', true);
         return false;
       }
       return { nome, descricao: desc };
@@ -523,7 +637,7 @@ async function editarCategoria(id, nomeAtual, descAtual) {
     if (res.ok && data.sucesso) {
       avisarSucesso('Categoria atualizada com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaCategoriasGestao(estado.categorias);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-categorias", "busca-categoria-modal", estado.categorias, renderTabelaCategoriasGestao);
       carregarDadosView();
     } else {
       Swal.fire('Erro', data.erro || 'Falha ao atualizar.', 'error');
@@ -565,7 +679,7 @@ async function confirmarExcluirCategoria(id, nome, qtdDespesas) {
     if (res.ok && data.sucesso) {
       avisarSucesso(data.mensagem || 'Categoria excluída com sucesso!');
       await carregarListasAuxiliares();
-      renderTabelaCategoriasGestao(estado.categorias);
+      atualizarTabelaEntidadePreservandoContexto("modal-gerir-categorias", "busca-categoria-modal", estado.categorias, renderTabelaCategoriasGestao);
       carregarDadosView();
     } else {
       Swal.fire({ icon: 'error', title: 'Não foi possível excluir', text: data.erro || 'Erro desconhecido.' });

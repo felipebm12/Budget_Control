@@ -75,4 +75,5 @@ const estado = {
   categorias: [],
   usuarios: [],
   ordenacao: { campo: "data", direcao: "desc" },
+  scrollPorVisao: { resumida: 0, detalhada: 0 },
 };

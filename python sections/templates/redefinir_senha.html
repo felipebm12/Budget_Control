@@ -32,6 +32,27 @@
       </div>
     </div>
 
+    {% if modo != 'invalido' %}
+      {% set etapa_atual = 3 if modo == 'redefinir' else (2 if sucesso else 1) %}
+      <nav class="auth-stepper" aria-label="Progresso da recuperação de senha">
+        <div class="auth-stepper-meta">Etapa {{ etapa_atual }} de 3</div>
+        <ol class="auth-stepper-lista">
+          <li class="auth-step {% if etapa_atual > 1 %}concluida{% elif etapa_atual == 1 %}ativa{% endif %}" {% if etapa_atual == 1 %}aria-current="step"{% endif %}>
+            <span class="auth-step-num">{% if etapa_atual > 1 %}✓{% else %}1{% endif %}</span>
+            <span class="auth-step-label">Solicitar link</span>
+          </li>
+          <li class="auth-step {% if etapa_atual > 2 %}concluida{% elif etapa_atual == 2 %}ativa{% endif %}" {% if etapa_atual == 2 %}aria-current="step"{% endif %}>
+            <span class="auth-step-num">{% if etapa_atual > 2 %}✓{% else %}2{% endif %}</span>
+            <span class="auth-step-label">Abrir e-mail</span>
+          </li>
+          <li class="auth-step {% if etapa_atual == 3 %}ativa{% endif %}" {% if etapa_atual == 3 %}aria-current="step"{% endif %}>
+            <span class="auth-step-num">3</span>
+            <span class="auth-step-label">Nova senha</span>
+          </li>
+        </ol>
+      </nav>
+    {% endif %}
+
     {% if erro %}
     <div class="login-erro">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -58,7 +79,7 @@
         Enviaremos um link temporário de uso único (válido por {{ expira_minutos | default(30) }} minutos) para redefinir sua senha.
       </p>
 
-      <form method="POST" action="{{ url_for('esqueci_senha') }}" id="form-solicitar">
+      <form method="POST" action="{{ url_for('esqueci_senha') }}" id="form-solicitar" novalidate>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
           <label for="identificador">E-mail ou Usuário</label>
@@ -84,7 +105,7 @@
       </div>
       {% endif %}
 
-      <form method="POST" action="{{ url_for('redefinir_senha_token', token=token) }}" id="form-redefinir">
+      <form method="POST" action="{{ url_for('redefinir_senha_token', token=token) }}" id="form-redefinir" novalidate>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
           <label for="nova_senha">Nova Senha (mínimo 8 caracteres)</label>
@@ -141,9 +162,81 @@
 
 {% block scripts %}
   <script>
-    const form = document.getElementById('form-solicitar') || document.getElementById('form-redefinir');
-    if (form) {
-      form.addEventListener('submit', function () {
+    function mostrarErroAuth(input, msg) {
+      input.classList.add('campo-invalido');
+      input.setAttribute('aria-invalid', 'true');
+      const wrap = input.closest('.login-input-wrap') || input;
+      let err = wrap.nextElementSibling;
+      if (!err || !err.classList.contains('campo-erro-msg')) {
+        err = document.createElement('span');
+        err.className = 'campo-erro-msg';
+        err.setAttribute('role', 'alert');
+        wrap.insertAdjacentElement('afterend', err);
+      }
+      err.textContent = msg;
+    }
+
+    function limparErroAuth(input) {
+      input.classList.remove('campo-invalido');
+      input.removeAttribute('aria-invalid');
+      const wrap = input.closest('.login-input-wrap') || input;
+      const err = wrap.nextElementSibling;
+      if (err && err.classList.contains('campo-erro-msg')) err.remove();
+    }
+
+    const formSolicitar = document.getElementById('form-solicitar');
+    if (formSolicitar) {
+      const inpId = document.getElementById('identificador');
+      inpId.addEventListener('input', () => limparErroAuth(inpId));
+      formSolicitar.addEventListener('submit', function (e) {
+        if (!inpId.value.trim()) {
+          e.preventDefault();
+          mostrarErroAuth(inpId, 'Informe seu e-mail cadastrado ou nome de usuário.');
+          inpId.focus();
+          return;
+        }
+        const btn = document.getElementById('btn-submit-reset');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Processando...';
+        }
+      });
+    }
+
+    const formRedefinir = document.getElementById('form-redefinir');
+    if (formRedefinir) {
+      const inpNova = document.getElementById('nova_senha');
+      const inpConf = document.getElementById('confirmar_senha');
+      inpNova.addEventListener('input', () => {
+        limparErroAuth(inpNova);
+        if (inpConf.value && inpNova.value === inpConf.value) limparErroAuth(inpConf);
+      });
+      inpConf.addEventListener('input', () => {
+        if (inpConf.value && inpNova.value !== inpConf.value) {
+          mostrarErroAuth(inpConf, 'As senhas não conferem. Digite exatamente a mesma senha.');
+        } else {
+          limparErroAuth(inpConf);
+        }
+      });
+
+      formRedefinir.addEventListener('submit', function (e) {
+        let primeiroErro = null;
+        if (inpNova.value.length < 8) {
+          mostrarErroAuth(inpNova, 'A nova senha precisa ter no mínimo 8 caracteres.');
+          primeiroErro = primeiroErro || inpNova;
+        }
+        if (!inpConf.value) {
+          mostrarErroAuth(inpConf, 'Confirme a nova senha digitando-a novamente.');
+          primeiroErro = primeiroErro || inpConf;
+        } else if (inpNova.value !== inpConf.value) {
+          mostrarErroAuth(inpConf, 'As senhas não conferem. Digite exatamente a mesma senha.');
+          primeiroErro = primeiroErro || inpConf;
+        }
+        if (primeiroErro) {
+          e.preventDefault();
+          primeiroErro.focus();
+          return;
+        }
         const btn = document.getElementById('btn-submit-reset');
         if (btn) {
           btn.disabled = true;

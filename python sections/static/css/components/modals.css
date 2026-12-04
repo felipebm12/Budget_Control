@@ -122,7 +122,7 @@
 /* ── Estilos da Gestão de Entidades ────────────────────────────── */
 .gestao-top-bar {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: .75rem;
   flex-wrap: wrap;
@@ -134,4 +134,42 @@
   overflow-y: auto;
   border: 1px solid var(--cinza-200);
   border-radius: 8px;
+}
+
+/* ── Erros explicativos inline junto ao campo ──────────────────── */
+.form-control.campo-invalido,
+.input-controle.campo-invalido,
+.swal2-input.campo-invalido,
+.swal2-select.campo-invalido {
+  border-color: var(--vermelho) !important;
+  background-color: #fffafa;
+  box-shadow: 0 0 0 3px rgba(197, 58, 69, 0.14) !important;
+}
+
+.campo-erro-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: .3rem;
+  margin-top: .25rem;
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--vermelho);
+  line-height: 1.4;
+  max-width: 65ch;
+}
+
+.campo-erro-msg::before {
+  content: "!";
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vermelho);
+  color: #ffffff;
+  font-size: .65rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  margin-top: .1rem;
 }

@@ -21,6 +21,53 @@ function mostrarVazio() {
   document.getElementById("estado-erro").style.display = "none";
   document.getElementById("wrap-tabela-resumo").style.display = "none";
   document.getElementById("wrap-tabela-detalhada").style.display = "none";
+
+  const tituloEl = document.getElementById("vazio-titulo");
+  const descEl = document.getElementById("vazio-desc");
+  const acoesEl = document.getElementById("vazio-acoes");
+
+  if (tituloEl && descEl && acoesEl) {
+    const temFiltrosAvancados = estado.setorId > 0 || estado.setorDestinoId > 0 || estado.fornecedorId > 0 || estado.categoriaId > 0;
+    const ehTodoPeriodo = estado.dataInicio === "2020-01-01" && estado.dataFim === "2030-12-31";
+
+    if (temFiltrosAvancados) {
+      tituloEl.textContent = "Nenhum registro encontrado para os filtros ativos";
+      descEl.textContent = "Os filtros selecionados (setor, destino, fornecedor ou categoria) não retornaram despesas neste período. Remova os filtros ou amplie a data.";
+    } else if (!ehTodoPeriodo) {
+      tituloEl.textContent = `Nenhum lançamento entre ${fmtDataBR(estado.dataInicio)} e ${fmtDataBR(estado.dataFim)}`;
+      descEl.textContent = "Não há despesas registradas neste intervalo de datas. Você pode consultar todo o período ou cadastrar uma nova despesa.";
+    } else {
+      tituloEl.textContent = "Nenhuma despesa cadastrada ainda";
+      descEl.textContent = "Comece registrando sua primeira despesa empresarial para acompanhar orçamentos, saldos e indicadores.";
+    }
+
+    acoesEl.innerHTML = "";
+    if (temFiltrosAvancados) {
+      const btnLimpar = document.createElement("button");
+      btnLimpar.type = "button";
+      btnLimpar.className = "btn btn-outline";
+      btnLimpar.textContent = "Limpar filtros";
+      btnLimpar.addEventListener("click", () => document.getElementById("btn-limpar-filtros-avancados")?.click());
+      acoesEl.appendChild(btnLimpar);
+    }
+    if (!ehTodoPeriodo) {
+      const btnTodos = document.createElement("button");
+      btnTodos.type = "button";
+      btnTodos.className = "btn btn-outline";
+      btnTodos.textContent = "Ver todo o período";
+      btnTodos.addEventListener("click", () => document.querySelector('.btn-preset[data-preset="todos"]')?.click());
+      acoesEl.appendChild(btnTodos);
+    }
+    if (temPermissao("despesas_criar")) {
+      const btnNova = document.createElement("button");
+      btnNova.type = "button";
+      btnNova.className = "btn btn-cadastrar-despesa";
+      btnNova.textContent = "+ Nova Despesa";
+      btnNova.addEventListener("click", () => abrirModalNovaDespesa());
+      acoesEl.appendChild(btnNova);
+    }
+  }
+
   document.getElementById("estado-vazio").style.display = "";
 }
 
@@ -66,6 +113,7 @@ if (btnToggleFiltros && painelFiltros) {
   btnToggleFiltros.addEventListener("click", () => {
     const aberto = painelFiltros.classList.toggle("aberto");
     btnToggleFiltros.classList.toggle("aberto", aberto);
+    btnToggleFiltros.setAttribute("aria-expanded", aberto ? "true" : "false");
   });
 }
 
@@ -108,7 +156,10 @@ document.getElementById("filtro-categoria").addEventListener("change", (e) => {
 });
 
 function desmarcarPresets() {
-  document.querySelectorAll(".btn-preset").forEach((btn) => btn.classList.remove("ativo"));
+  document.querySelectorAll(".btn-preset").forEach((btn) => {
+    btn.classList.remove("ativo");
+    btn.setAttribute("aria-pressed", "false");
+  });
 }
 
 // Atalhos Rápidos de Data
@@ -116,6 +167,7 @@ document.querySelectorAll(".btn-preset").forEach((btn) => {
   btn.addEventListener("click", () => {
     desmarcarPresets();
     btn.classList.add("ativo");
+    btn.setAttribute("aria-pressed", "true");
 
     const tipo = btn.getAttribute("data-preset");
     const hoje = new Date();
@@ -153,18 +205,28 @@ document.querySelectorAll(".btn-preset").forEach((btn) => {
 // Alternador de Visão
 document.getElementById("btn-visao-resumo").addEventListener("click", () => {
   if (estado.visao === "resumida") return;
+  estado.scrollPorVisao.detalhada = window.scrollY;
   estado.visao = "resumida";
-  document.getElementById("btn-visao-resumo").classList.add("ativo");
-  document.getElementById("btn-visao-detalhada").classList.remove("ativo");
-  carregarDadosView();
+  const btnRes = document.getElementById("btn-visao-resumo");
+  const btnDet = document.getElementById("btn-visao-detalhada");
+  btnRes.classList.add("ativo");
+  btnRes.setAttribute("aria-pressed", "true");
+  btnDet.classList.remove("ativo");
+  btnDet.setAttribute("aria-pressed", "false");
+  carregarDadosView({ restaurarScrollY: estado.scrollPorVisao.resumida });
 });
 
 document.getElementById("btn-visao-detalhada").addEventListener("click", () => {
   if (estado.visao === "detalhada") return;
+  estado.scrollPorVisao.resumida = window.scrollY;
   estado.visao = "detalhada";
-  document.getElementById("btn-visao-detalhada").classList.add("ativo");
-  document.getElementById("btn-visao-resumo").classList.remove("ativo");
-  carregarDadosView();
+  const btnRes = document.getElementById("btn-visao-resumo");
+  const btnDet = document.getElementById("btn-visao-detalhada");
+  btnDet.classList.add("ativo");
+  btnDet.setAttribute("aria-pressed", "true");
+  btnRes.classList.remove("ativo");
+  btnRes.setAttribute("aria-pressed", "false");
+  carregarDadosView({ restaurarScrollY: estado.scrollPorVisao.detalhada });
 });
 
 // Busca instantânea na tabela detalhada (com debounce de 150ms, mantém ordenação ativa)
@@ -271,6 +333,7 @@ async function perguntarOpcaoExportacaoImagem(opcoes) {
     confirmButtonText: "Baixar Imagem (PNG)",
     cancelButtonText: "Cancelar",
     confirmButtonColor: "var(--primaria)",
+    reverseButtons: true,
     didOpen: () => {
       const cards = document.querySelectorAll(".swal-opcao-img-card");
       cards.forEach((card) => {

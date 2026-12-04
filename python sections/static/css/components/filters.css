@@ -26,23 +26,25 @@
 
 .filtros-grupo {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
   gap: .75rem;
 }
 
 .campo-box {
   display: flex;
-  align-items: center;
-  gap: .4rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .25rem;
 }
 
 .campo-box label {
-  font-size: .76rem;
-  font-weight: 500;
-  text-transform: capitalize;
+  font-size: .72rem;
+  font-weight: 700;
+  text-transform: uppercase;
   color: var(--cinza-600);
-  letter-spacing: .4px;
+  letter-spacing: .04em;
+  line-height: 1.1;
 }
 
 .input-controle {
@@ -143,6 +145,10 @@ select.input-controle {
   font-size: .75rem;
   color: var(--cinza-600);
 }
+.painel-filtros-header span {
+  max-width: 65ch;
+  line-height: 1.5;
+}
 .btn-limpar-filtros {
   background: var(--branco);
   border: 1px solid var(--cinza-300);
@@ -190,36 +196,53 @@ select.input-controle {
 }
 
 .btn-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
   background: var(--cinza-100);
-  border: 1px solid var(--cinza-200);
+  border: 1.5px solid var(--cinza-200);
   border-radius: 6px;
-  padding: .2rem .55rem;
+  padding: .22rem .6rem;
   font-size: .75rem;
   font-weight: 600;
   color: var(--cinza-700);
   cursor: pointer;
   transition: all .15s;
 }
-.btn-preset:hover, .btn-preset.ativo {
+.btn-preset:hover {
   background: var(--primaria-light);
   border-color: var(--primaria);
   color: var(--primaria-hover);
+}
+.btn-preset.ativo {
+  background: var(--primaria-light);
+  border-color: var(--primaria);
+  color: var(--primaria-hover);
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--primaria);
+}
+.btn-preset.ativo::before {
+  content: "✓";
+  font-size: .72rem;
+  font-weight: 800;
+  line-height: 1;
 }
 
 /* Toggle Visão */
 .view-toggle {
   display: inline-flex;
   background: var(--cinza-100);
-  padding: .2rem;
+  padding: .22rem;
   border-radius: 8px;
   border: 1px solid var(--cinza-200);
+  gap: .2rem;
 }
 
 .view-btn {
   padding: .35rem .85rem;
   font-size: .82rem;
   font-weight: 600;
-  border: none;
+  border: 1.5px solid transparent;
   background: transparent;
   color: var(--cinza-600);
   border-radius: 6px;
@@ -227,11 +250,21 @@ select.input-controle {
   transition: all .2s ease;
   display: flex;
   align-items: center;
-  gap: .35rem;
+  gap: .38rem;
+  position: relative;
 }
 
 .view-btn.ativo {
   background: var(--branco);
   color: var(--primaria);
-  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  font-weight: 700;
+  border-color: var(--primaria);
+  box-shadow: 0 1px 3px rgba(15, 35, 59, 0.12);
+}
+
+.view-btn.ativo::after {
+  content: "✓";
+  font-size: .74rem;
+  font-weight: 800;
+  margin-left: .15rem;
 }

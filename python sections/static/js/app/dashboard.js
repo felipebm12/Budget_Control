@@ -43,8 +43,13 @@ function popularSelect(id, itens, valKey, textKey, placeholder, manterPrimeiraOp
 }
 
 // ── Orquestrador de Visualização ───────────────────────────────────────
-async function carregarDadosView() {
-  mostrarLoading();
+async function carregarDadosView(opcoes = {}) {
+  const { preservarScroll = false, silencioso = false, restaurarScrollY = null, destacarId = null } = opcoes;
+  const scrollAnterior = preservarScroll ? window.scrollY : restaurarScrollY;
+
+  if (!silencioso) {
+    mostrarLoading();
+  }
 
   const badgePeriodo = document.getElementById("badge-periodo");
   if (badgePeriodo) {
@@ -54,7 +59,23 @@ async function carregarDadosView() {
   if (estado.visao === "resumida") {
     await carregarVisaoResumida();
   } else {
-    await carregarVisaoDetalhada();
+    await carregarVisaoDetalhada({ manterBusca: preservarScroll });
+  }
+
+  if (scrollAnterior !== null && Number.isFinite(scrollAnterior)) {
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: scrollAnterior, behavior: "auto" });
+    });
+  }
+
+  if (destacarId !== null && destacarId !== undefined) {
+    requestAnimationFrame(() => {
+      const tr = document.querySelector(`#tbody-detalhada tr[data-despesa-id="${Number(destacarId)}"]`);
+      if (tr) {
+        tr.classList.add("linha-destacada-retorno");
+        tr.addEventListener("animationend", () => tr.classList.remove("linha-destacada-retorno"), { once: true });
+      }
+    });
   }
 }
 
@@ -71,7 +92,8 @@ function montarQueryParams() {
 async function carregarVisaoResumida() {
   document.getElementById("tabela-titulo").textContent = "Visão Resumida por Mês";
   document.getElementById("tabela-subtitulo").textContent = "Consolidado de orçamentos e gastos no intervalo selecionado";
-  document.getElementById("filtro-busca-tabela").style.display = "none";
+  const wrapBusca = document.getElementById("wrap-busca-tabela");
+  if (wrapBusca) wrapBusca.style.display = "none";
 
   configurarSelectOrdenacao(OPCOES_RESUMIDA, "mes_num", "asc");
 
@@ -210,6 +232,7 @@ function renderTabelaResumo(meses) {
 }
 
 async function abrirDetalhamentoMes(ano, mes) {
+  estado.scrollPorVisao.resumida = window.scrollY;
   const ultimoDia = new Date(ano, mes, 0).getDate();
   estado.dataInicio = `${ano}-${String(mes).padStart(2, "0")}-01`;
   estado.dataFim = `${ano}-${String(mes).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
@@ -217,8 +240,12 @@ async function abrirDetalhamentoMes(ano, mes) {
 
   document.getElementById("filtro-data-inicio").value = estado.dataInicio;
   document.getElementById("filtro-data-fim").value = estado.dataFim;
-  document.getElementById("btn-visao-detalhada").classList.add("ativo");
-  document.getElementById("btn-visao-resumo").classList.remove("ativo");
+  const btnDet = document.getElementById("btn-visao-detalhada");
+  const btnRes = document.getElementById("btn-visao-resumo");
+  btnDet.classList.add("ativo");
+  btnDet.setAttribute("aria-pressed", "true");
+  btnRes.classList.remove("ativo");
+  btnRes.setAttribute("aria-pressed", "false");
   desmarcarPresets();
 
   await carregarDadosView();
@@ -226,12 +253,16 @@ async function abrirDetalhamentoMes(ano, mes) {
 }
 
 // ── 2. Visão Detalhada ─────────────────────────────────────────────────
-async function carregarVisaoDetalhada() {
+async function carregarVisaoDetalhada(opcoes = {}) {
+  const { manterBusca = false } = opcoes;
   document.getElementById("tabela-titulo").textContent = "Despesas Detalhadas";
   document.getElementById("tabela-subtitulo").textContent = "Lançamentos individuais discriminando Setor, Fornecedor, Categoria e Destino";
-  document.getElementById("filtro-busca-tabela").style.display = "";
+  const wrapBusca = document.getElementById("wrap-busca-tabela");
+  if (wrapBusca) wrapBusca.style.display = "";
 
-  configurarSelectOrdenacao(OPCOES_DETALHADA, "data", "desc");
+  if (!manterBusca) {
+    configurarSelectOrdenacao(OPCOES_DETALHADA, "data", "desc");
+  }
 
   const url = `/api/despesas?${montarQueryParams()}`;
 
@@ -252,9 +283,14 @@ async function carregarVisaoDetalhada() {
       return;
     }
 
-    renderCardsDetalhe(data);
-    const { campo, direcao } = estado.ordenacao;
-    renderTabelaDetalhada(ordenarLista(estado.despesasLista, campo, direcao));
+    const termoBusca = (document.getElementById("filtro-busca-tabela")?.value || "").trim();
+    if (manterBusca && termoBusca) {
+      reaplicarOrdenacaoTabela();
+    } else {
+      renderCardsDetalhe(data);
+      const { campo, direcao } = estado.ordenacao;
+      renderTabelaDetalhada(ordenarLista(estado.despesasLista, campo, direcao));
+    }
   } catch (e) {
     mostrarErro("Falha ao comunicar com o servidor: " + e.message);
   }
@@ -367,7 +403,19 @@ function renderTabelaDetalhada(despesas) {
   tbody.innerHTML = "";
 
   if (!despesas || despesas.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding: 2rem; color: var(--cinza-600)">Nenhuma despesa encontrada para esta busca.</td></tr>`;
+    const termo = (document.getElementById("filtro-busca-tabela")?.value || "").trim();
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" style="padding: 1.5rem 1rem; white-space: normal;">
+          <div class="empty-state-card">
+            <h3 class="empty-state-titulo">Nenhuma despesa corresponde à busca${termo ? ` "${escapeHtml(termo)}"` : ""}</h3>
+            <p class="empty-state-desc">Tente outro termo (descrição, setor, fornecedor ou categoria) ou limpe o campo de busca para ver todas as despesas do período.</p>
+            <div class="empty-state-acoes">
+              <button type="button" class="btn btn-outline" onclick="const i=document.getElementById('filtro-busca-tabela'); if(i){i.value=''; reaplicarOrdenacaoTabela(); i.focus();}">Limpar busca</button>
+            </div>
+          </div>
+        </td>
+      </tr>`;
     return;
   }
 
@@ -376,26 +424,26 @@ function renderTabelaDetalhada(despesas) {
   const frag = document.createDocumentFragment();
   despesas.forEach((d) => {
     const tr = document.createElement("tr");
-    const botoesAcao = [];
-    if (podeEditarDesp) {
-      botoesAcao.push(`
-        <button type="button" class="btn-icone btn-icone-edit" title="Editar lançamento" onclick="abrirModalEditarDespesa(${Number(d.id)})">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-        </button>
-      `);
-    }
-    if (podeExcluirDesp) {
-      botoesAcao.push(`
-        <button type="button" class="btn-icone btn-icone-del" title="Excluir despesa" onclick="confirmarExcluirDespesa(${Number(d.id)}, '${escapeJsAttr(d.descricao)}', '${escapeJsAttr(d.valor_fmt)}')">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"/>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-          </svg>
-        </button>
-      `);
-    }
-    const conteudoAcoes = botoesAcao.length > 0
-      ? botoesAcao.join("")
+    tr.dataset.despesaId = Number(d.id);
+    const rotinaHtml = podeEditarDesp
+      ? `<span class="acoes-tabela-rotina">
+          <button type="button" class="btn-icone btn-icone-edit" title="Editar lançamento" onclick="abrirModalEditarDespesa(${Number(d.id)})">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          </button>
+        </span>`
+      : "";
+    const perigoHtml = podeExcluirDesp
+      ? `<span class="${podeEditarDesp ? "acoes-tabela-perigo" : "acoes-tabela-rotina"}">
+          <button type="button" class="btn-icone btn-icone-del" title="Excluir despesa" onclick="confirmarExcluirDespesa(${Number(d.id)}, '${escapeJsAttr(d.descricao)}', '${escapeJsAttr(d.valor_fmt)}')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+            </svg>
+          </button>
+        </span>`
+      : "";
+    const conteudoAcoes = (rotinaHtml || perigoHtml)
+      ? `<div class="acoes-tabela">${rotinaHtml}${perigoHtml}</div>`
       : `<span style="color:var(--cinza-400); font-size:0.75rem;" title="Você não possui permissão de edição/exclusão">Somente leitura</span>`;
 
     tr.innerHTML = `
@@ -464,7 +512,7 @@ async function confirmarExcluirDespesa(id, descricao, valorFmt) {
     if (res.ok && data.sucesso) {
       avisarSucesso('Despesa excluída com sucesso!');
       await carregarListasAuxiliares();
-      await carregarDadosView();
+      await carregarDadosView({ preservarScroll: true, silencioso: true });
     } else {
       Swal.fire({ icon: 'error', title: 'Erro ao excluir', text: data.erro || 'Não foi possível excluir a despesa.' });
     }
