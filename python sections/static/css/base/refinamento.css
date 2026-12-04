@@ -235,7 +235,7 @@ thead th.th-sortable.sort-ativo { color: var(--primaria-hover); background: var(
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--primaria);
+  color: var(--cinza-800);
   font: inherit;
   font-weight: 700;
   text-align: left;
@@ -253,7 +253,7 @@ thead th.th-sortable.sort-ativo { color: var(--primaria-hover); background: var(
 }
 
 .link-mes-detalhe:hover {
-  color: var(--primaria-hover);
+  color: var(--primaria);
   text-decoration-color: currentColor;
 }
 
