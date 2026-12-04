@@ -1,6 +1,6 @@
 {% extends "layouts/base.html" %}
 
-{% block title %}Recuperação de Senha — Controle de Despesas{% endblock %}
+{% block title %}Recuperação de Senha — {{ empresa_config.nome_empresa }}{% endblock %}
 
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/auth.css') }}" />
@@ -28,7 +28,7 @@
             Recuperar Senha
           {% endif %}
         </h1>
-        <p>Controle de Despesas</p>
+        <p>{{ empresa_config.nome_empresa }}</p>
       </div>
     </div>
 

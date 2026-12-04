@@ -175,7 +175,8 @@
 }
 
 /* ── Modal: Identidade da Empresa ──────────────────────────────── */
-.header-logo-img {
+.header-logo-img,
+.empresa-logo-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -206,22 +207,22 @@
 }
 
 .emp-preview-banner {
-  background: var(--primaria);
+  background: linear-gradient(135deg, #d9642b 0%, #bd521e 100%);
   color: var(--branco);
   border-radius: 10px;
   padding: .85rem 1rem;
   display: flex;
   align-items: center;
   gap: .85rem;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
 }
 
 .emp-preview-logo {
   width: 44px;
   height: 44px;
   border-radius: 11px;
-  background: #1c3b60;
-  color: #d9eaff;
+  background: rgba(255, 255, 255, .18);
+  color: #ffffff;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -247,7 +248,7 @@
 
 .emp-preview-texto span {
   font-size: .74rem;
-  color: #bfd0e2;
+  color: rgba(255, 245, 238, .9);
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -284,7 +285,7 @@
   color: var(--primaria);
   font-weight: 700;
   border-color: var(--primaria);
-  box-shadow: 0 1px 3px rgba(15, 35, 59, .12);
+  box-shadow: 0 1px 3px rgba(35, 30, 27, .12);
 }
 
 .emp-tipo-btn.ativo::before {
@@ -325,7 +326,7 @@
 
 .emp-icone-opcao:hover {
   background: var(--primaria-light);
-  border-color: #93b4d4;
+  border-color: var(--primaria-border);
   color: var(--primaria);
 }
 

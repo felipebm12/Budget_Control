@@ -1,5 +1,7 @@
 {% extends "layouts/base.html" %}
 
+{% block title %}{{ empresa_config.nome_empresa }} — Login{% endblock %}
+
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/auth.css') }}" />
 {% endblock %}
@@ -10,16 +12,12 @@
   <div class="login-card" id="login-card">
     <!-- Marca -->
     <div class="login-brand">
-      <div class="login-brand-icon">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-             stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="1" x2="12" y2="23"/>
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-        </svg>
+      <div class="login-brand-icon{% if empresa_config.icone_tipo == 'upload' and empresa_config.icone_imagem %} login-brand-icon--img{% endif %}">
+        {% include "partials/empresa_icone.html" %}
       </div>
       <div class="login-brand-texto">
-        <h1>Controle de Despesas</h1>
-        <p>Sistema de Controle Orçamentário</p>
+        <h1>{{ empresa_config.nome_empresa }}</h1>
+        <p>Gestão empresarial de despesas</p>
       </div>
     </div>
 
@@ -100,7 +98,7 @@
     </form>
 
     <div class="login-footer">
-      Controle de Despesas &nbsp;·&nbsp; Acesso restrito
+      {{ empresa_config.nome_empresa }} &nbsp;·&nbsp; Acesso restrito
     </div>
   </div>
 {% endblock %}

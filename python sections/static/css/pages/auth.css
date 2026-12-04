@@ -5,7 +5,7 @@ body.login-page {
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: var(--primaria);
+  background: linear-gradient(145deg, #b8501f 0%, #d9642b 52%, #8f3b14 100%);
   padding: 1rem;
 }
 
@@ -13,7 +13,7 @@ body.login-page {
 .login-card {
   background: #ffffff;
   border-radius: 16px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 24px 60px rgba(72, 26, 6, 0.34), 0 4px 16px rgba(72, 26, 6, 0.16);
   padding: 2.8rem 2.5rem 2.2rem;
   width: 100%;
   max-width: 400px;
@@ -64,6 +64,20 @@ body.login-page {
   justify-content: center;
   color: #ffffff;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.login-brand-icon--img {
+  background: #ffffff;
+  border: 1px solid var(--cinza-200);
+}
+
+.empresa-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
 }
 
 .login-brand-texto h1 {
@@ -197,7 +211,7 @@ body.login-page {
 .login-input-wrap input:focus {
   border-color: var(--primaria);
   background: #ffffff;
-  box-shadow: 0 0 0 3px rgba(5, 3, 0, 0.1);
+  box-shadow: 0 0 0 3px rgba(217, 100, 43, 0.18);
 }
 
 .login-input-wrap input.campo-invalido {
