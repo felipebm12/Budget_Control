@@ -1,0 +1,107 @@
+{% if current_user.is_authenticated and current_user.tipo == 'admin' %}
+<!-- ── Modal: Identidade da Empresa (Nome e Ícone) ────────────────────── -->
+<div class="modal-backdrop" id="modal-identidade-empresa">
+  <div class="modal-card" style="max-width: 600px;">
+    <div class="modal-header">
+      <h3>Identidade da Empresa</h3>
+      <button type="button" class="btn-fechar" data-fechar="modal-identidade-empresa" aria-label="Fechar modal">&times;</button>
+    </div>
+
+    <form id="form-identidade-empresa" novalidate>
+      <div class="modal-body">
+        <p class="emp-intro">
+          Personalize o nome e o ícone exibidos no cabeçalho do sistema. As alterações ficam visíveis imediatamente para todos os usuários.
+        </p>
+
+        <!-- Pré-visualização ao vivo do cabeçalho -->
+        <div class="emp-preview-wrap">
+          <span class="emp-preview-rotulo">Pré-visualização do cabeçalho</span>
+          <div class="emp-preview-banner" aria-live="polite">
+            <div class="header-logo emp-preview-logo" id="emp-preview-logo"></div>
+            <div class="emp-preview-texto">
+              <strong id="emp-preview-titulo">{{ empresa_config.nome_empresa }}</strong>
+              <span>Gestão Empresarial: Setores, Fornecedores, Categorias e Destinos</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Nome da Empresa (rótulo sempre visível acima + contador) -->
+        <div class="form-group">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label for="emp-nome">Nome da Empresa *</label>
+            <small id="emp-nome-contador" style="font-size:0.74rem; color:var(--cinza-400);">0/80</small>
+          </div>
+          <input
+            type="text"
+            id="emp-nome"
+            class="form-control"
+            maxlength="80"
+            placeholder="Ex: Acme Tecnologia Ltda., Grupo Horizonte..."
+            value="{{ empresa_config.nome_empresa }}"
+            required
+          />
+        </div>
+
+        <!-- Tipo de Ícone (seleção óbvia além da cor) -->
+        <div class="form-group">
+          <label id="emp-tipo-label">Ícone da Empresa</label>
+          <div class="emp-tipo-tabs" role="tablist" aria-labelledby="emp-tipo-label">
+            <button type="button" class="emp-tipo-btn ativo" id="btn-emp-tipo-preset" data-emp-tipo="preset" role="tab" aria-selected="true" aria-controls="emp-painel-preset">
+              Ícone predefinido
+            </button>
+            <button type="button" class="emp-tipo-btn" id="btn-emp-tipo-upload" data-emp-tipo="upload" role="tab" aria-selected="false" aria-controls="emp-painel-upload">
+              Enviar logo (imagem)
+            </button>
+          </div>
+        </div>
+
+        <!-- Painel 1: Catálogo de ícones predefinidos -->
+        <div class="emp-painel ativo" id="emp-painel-preset" role="tabpanel">
+          <div class="emp-icones-grid" id="emp-icones-grid" role="group" aria-label="Escolher ícone predefinido"></div>
+        </div>
+
+        <!-- Painel 2: Upload de logo -->
+        <div class="emp-painel" id="emp-painel-upload" role="tabpanel">
+          <div class="form-group">
+            <label for="emp-icone-arquivo">Arquivo da Logo (PNG, JPG ou WebP)</label>
+            <div class="emp-upload-box">
+              <input type="file" id="emp-icone-arquivo" accept="image/png,image/jpeg,image/webp" class="form-control" />
+              <small class="emp-upload-ajuda">
+                Recomendado: imagem quadrada (ex.: 128×128 px). O arquivo é ajustado automaticamente para manter o carregamento rápido.
+              </small>
+              <div class="emp-upload-status" id="emp-upload-status" style="display:none;">
+                <img id="emp-upload-thumb" alt="Miniatura da logo selecionada" />
+                <div class="emp-upload-info">
+                  <strong id="emp-upload-nome-arquivo">Logo carregada</strong>
+                  <span>Pronta para salvar no cabeçalho</span>
+                </div>
+                <button type="button" class="btn btn-outline" id="btn-emp-remover-imagem" style="padding:.3rem .65rem; font-size:.76rem;">
+                  Remover imagem
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Explicação clara quando o botão Salvar estiver desativado -->
+        <p class="emp-dica-salvar" id="emp-dica-salvar">
+          Faça alguma alteração no nome ou ícone para liberar o botão <strong>Salvar Identidade</strong>.
+        </p>
+      </div>
+
+      <!-- Rodapé: ação destrutiva afastada à esquerda; Cancelar + Principal à direita -->
+      <div class="modal-footer modal-footer-com-perigo">
+        <button type="button" class="btn btn-perigo-sutil" id="btn-resetar-identidade-empresa" title="Restaurar nome e ícone originais do sistema">
+          Restaurar padrão
+        </button>
+        <div class="modal-footer-acoes-principais">
+          <button type="button" class="btn btn-outline" data-fechar="modal-identidade-empresa">Cancelar</button>
+          <button type="submit" class="btn btn-primario" id="btn-salvar-identidade-empresa" disabled aria-disabled="true" aria-describedby="emp-dica-salvar">
+            Salvar Identidade
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}

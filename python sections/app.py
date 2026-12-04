@@ -113,8 +113,11 @@ def _gerar_csrf_token() -> str:
 
 @app.context_processor
 def _injetar_csrf_templates():
-    """Disponibiliza csrf_token() em todos os templates Jinja2."""
-    return {"csrf_token": _gerar_csrf_token}
+    """Disponibiliza csrf_token() e empresa_config em todos os templates Jinja2."""
+    return {
+        "csrf_token": _gerar_csrf_token,
+        "empresa_config": database.obter_configuracao_empresa(),
+    }
 
 
 def _url_redirecionamento_segura(destino: str | None) -> bool:
@@ -1754,6 +1757,56 @@ def api_exportar_csv():
     except Exception as e:
         log.error(f"Erro ao exportar CSV: {e}")
         return jsonify({"erro": "Falha interna ao gerar o arquivo CSV."}), 500
+
+
+# ── API: Identidade da Empresa (Nome e Ícone) ────────────────────────────────
+@app.route("/api/configuracao-empresa", methods=["GET"])
+@login_required
+def api_obter_config_empresa():
+    """Retorna a configuração atual de nome e ícone da empresa."""
+    return jsonify(database.obter_configuracao_empresa())
+
+
+@app.route("/api/configuracao-empresa", methods=["PUT"])
+@login_required
+@admin_required
+def api_salvar_config_empresa():
+    """Atualiza o nome e o ícone da empresa exibidos no cabeçalho (exclusivo admin)."""
+    try:
+        dados = request.get_json(silent=True) or {}
+        cfg = database.salvar_configuracao_empresa(
+            nome_empresa=dados.get("nome_empresa", ""),
+            icone_tipo=dados.get("icone_tipo", "preset"),
+            icone_preset=dados.get("icone_preset", "cifrao"),
+            icone_imagem=dados.get("icone_imagem"),
+        )
+        return jsonify({
+            "sucesso": True,
+            "mensagem": "Identidade da empresa atualizada com sucesso!",
+            "configuracao": cfg,
+        })
+    except ValueError as e:
+        return jsonify({"erro": str(e)}), 400
+    except Exception as e:
+        log.error(f"Erro ao salvar configuração da empresa: {e}")
+        return jsonify({"erro": "Não foi possível salvar a identidade da empresa."}), 500
+
+
+@app.route("/api/configuracao-empresa", methods=["DELETE"])
+@login_required
+@admin_required
+def api_resetar_config_empresa():
+    """Restaura nome e ícone da empresa para o padrão do sistema (exclusivo admin)."""
+    try:
+        cfg = database.resetar_configuracao_empresa()
+        return jsonify({
+            "sucesso": True,
+            "mensagem": "Identidade restaurada para o padrão do sistema.",
+            "configuracao": cfg,
+        })
+    except Exception as e:
+        log.error(f"Erro ao restaurar configuração da empresa: {e}")
+        return jsonify({"erro": "Não foi possível restaurar o padrão da empresa."}), 500
 
 
 if __name__ == "__main__":

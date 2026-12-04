@@ -31,6 +31,7 @@
   {% include "modals/gerir_categorias.html" %}
   {% include "modals/orcamento_setor.html" %}
   {% include "modals/gerir_usuarios.html" %}
+  {% include "modals/identidade_empresa.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -39,6 +40,7 @@
     const CURRENT_USER_ID = {{ current_user.id if current_user.is_authenticated else 'null' }};
     const CURRENT_USER_TIPO = "{{ current_user.tipo if current_user.is_authenticated else '' }}";
     const CURRENT_USER_PERMISSOES = {{ (current_user.permissoes if current_user.is_authenticated else {}) | tojson }};
+    const EMPRESA_CONFIG_INICIAL = {{ empresa_config | tojson }};
   </script>
   <!-- Módulos JS da Aplicação (ordem de carregamento preservada) -->
   <script src="{{ url_for('static', filename='js/app/core.js') }}"></script>
@@ -49,5 +51,6 @@
   <script src="{{ url_for('static', filename='js/app/despesas-modal.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/orcamento.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/usuarios.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app/empresa.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/init.js') }}"></script>
 {% endblock %}

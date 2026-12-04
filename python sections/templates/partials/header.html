@@ -2,14 +2,18 @@
 <header>
   <div class="header-content">
     <div class="header-brand">
-      <div class="header-logo">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="12" y1="1" x2="12" y2="23"/>
-          <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
-        </svg>
+      <div class="header-logo" id="header-brand-logo">
+        {% if empresa_config.icone_tipo == 'upload' and empresa_config.icone_imagem %}
+          <img src="{{ empresa_config.icone_imagem }}" alt="Logo {{ empresa_config.nome_empresa }}" class="header-logo-img" />
+        {% else %}
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="1" x2="12" y2="23"/>
+            <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
+          </svg>
+        {% endif %}
       </div>
       <div>
-        <h1>Controle Corporativo de Despesas</h1>
+        <h1 id="header-brand-titulo">{{ empresa_config.nome_empresa }}</h1>
         <p>Gestão Empresarial: Setores, Fornecedores, Categorias e Destinos</p>
       </div>
     </div>
@@ -187,6 +191,22 @@
             <div class="dropdown-item-texto">
               <span class="dropdown-item-titulo">Usuários</span>
               <span class="dropdown-item-desc">Cadastrar e gerenciar acessos</span>
+            </div>
+          </button>
+
+          <!-- Identidade da Empresa -->
+          <button type="button" class="dropdown-item" id="btn-abrir-modal-identidade-empresa" title="Personalizar o nome e o ícone da empresa no cabeçalho">
+            <div class="dropdown-item-icone ic-roxo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 21h18"/>
+                <path d="M5 21V7l8-4v18"/>
+                <path d="M19 21V11l-6-4"/>
+                <path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/>
+              </svg>
+            </div>
+            <div class="dropdown-item-texto">
+              <span class="dropdown-item-titulo">Identidade da Empresa</span>
+              <span class="dropdown-item-desc">Personalizar nome e ícone do cabeçalho</span>
             </div>
           </button>
 

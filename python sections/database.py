@@ -2161,3 +2161,191 @@ def excluir_usuario(user_id: int, current_user_id: int) -> dict:
             conn.commit()
             invalidar_cache_usuario(user_id)
             return {"id": user_id, "username": username}
+
+
+# ── Identidade da Empresa (Nome e Ícone do Cabeçalho) ────────────────────────
+EMPRESA_CONFIG_PADRAO = {
+    "nome_empresa": "Controle Corporativo de Despesas",
+    "icone_tipo": "preset",
+    "icone_preset": "cifrao",
+    "icone_imagem": None,
+}
+
+ICONES_EMPRESA_PRESET_VALIDOS = {
+    "cifrao",
+    "predio",
+    "maleta",
+    "grafico",
+    "escudo",
+    "estrela",
+    "globo",
+    "loja",
+    "industria",
+    "engrenagem",
+}
+
+_DATA_URL_IMAGEM_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
+_MAX_ICONE_IMAGEM_CHARS = 220_000  # ~160 KB em base64 (ícone 128x128)
+
+_schema_config_empresa_ok = False
+_schema_config_empresa_lock = threading.Lock()
+_config_empresa_cache: dict | None = None
+_config_empresa_cache_lock = threading.Lock()
+
+
+def _garantir_tabela_config_empresa(conn_existente=None) -> None:
+    """Cria de forma idempotente a tabela singleton configuracoes_empresa."""
+    global _schema_config_empresa_ok
+    if _schema_config_empresa_ok:
+        return
+    with _schema_config_empresa_lock:
+        if _schema_config_empresa_ok:
+            return
+        sqls = [
+            """
+            CREATE TABLE IF NOT EXISTS configuracoes_empresa (
+                id              integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+                nome_empresa    varchar(100) NOT NULL DEFAULT 'Controle Corporativo de Despesas',
+                icone_tipo      varchar(20) NOT NULL DEFAULT 'preset',
+                icone_preset    varchar(32) NOT NULL DEFAULT 'cifrao',
+                icone_imagem    text,
+                atualizado_em   timestamptz NOT NULL DEFAULT now()
+            );
+            """,
+            "ALTER TABLE configuracoes_empresa ENABLE ROW LEVEL SECURITY;",
+        ]
+        try:
+            if conn_existente is not None:
+                if not conn_existente.autocommit:
+                    conn_existente.rollback()
+                with conn_existente.cursor() as cur_alt:
+                    for s in sqls:
+                        cur_alt.execute(s)
+                if not conn_existente.autocommit:
+                    conn_existente.commit()
+            else:
+                with get_db_connection() as conn:
+                    with conn.cursor() as cur:
+                        for s in sqls:
+                            cur.execute(s)
+                        conn.commit()
+            _schema_config_empresa_ok = True
+        except Exception as e:
+            log.warning(f"Não foi possível verificar/criar tabela configuracoes_empresa: {e}")
+
+
+def invalidar_cache_config_empresa() -> None:
+    global _config_empresa_cache
+    with _config_empresa_cache_lock:
+        _config_empresa_cache = None
+
+
+def obter_configuracao_empresa() -> dict:
+    """Retorna a configuração atual de identidade da empresa (com cache em memória e fallback seguro)."""
+    global _config_empresa_cache
+    with _config_empresa_cache_lock:
+        if _config_empresa_cache is not None:
+            return dict(_config_empresa_cache)
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                try:
+                    cur.execute(
+                        "SELECT nome_empresa, icone_tipo, icone_preset, icone_imagem "
+                        "FROM configuracoes_empresa WHERE id = 1 LIMIT 1;"
+                    )
+                except psycopg2.errors.UndefinedTable:
+                    _garantir_tabela_config_empresa(conn)
+                    cur.execute(
+                        "SELECT nome_empresa, icone_tipo, icone_preset, icone_imagem "
+                        "FROM configuracoes_empresa WHERE id = 1 LIMIT 1;"
+                    )
+                row = cur.fetchone()
+                if row:
+                    cfg = {
+                        "nome_empresa": (row[0] or EMPRESA_CONFIG_PADRAO["nome_empresa"]).strip(),
+                        "icone_tipo": row[1] if row[1] in ("preset", "upload") else "preset",
+                        "icone_preset": row[2] if row[2] in ICONES_EMPRESA_PRESET_VALIDOS else "cifrao",
+                        "icone_imagem": row[3] if row[1] == "upload" and row[3] else None,
+                    }
+                else:
+                    cfg = dict(EMPRESA_CONFIG_PADRAO)
+        with _config_empresa_cache_lock:
+            _config_empresa_cache = dict(cfg)
+        return cfg
+    except Exception as e:
+        log.warning(f"Fallback para configuração padrão da empresa: {e}")
+        return dict(EMPRESA_CONFIG_PADRAO)
+
+
+def salvar_configuracao_empresa(
+    nome_empresa: str,
+    icone_tipo: str = "preset",
+    icone_preset: str = "cifrao",
+    icone_imagem: str | None = None,
+) -> dict:
+    """Valida e persiste o nome e o ícone da empresa."""
+    nome = re.sub(r"\s+", " ", (nome_empresa or "").strip())
+    if len(nome) < 2:
+        raise ValueError("Informe um nome da empresa com pelo menos 2 caracteres.")
+    if len(nome) > 80:
+        raise ValueError("O nome da empresa deve ter no máximo 80 caracteres.")
+
+    tipo = (icone_tipo or "preset").strip().lower()
+    if tipo not in ("preset", "upload"):
+        raise ValueError("Tipo de ícone inválido. Escolha um ícone predefinido ou envie uma imagem.")
+
+    preset = (icone_preset or "cifrao").strip().lower()
+    if preset not in ICONES_EMPRESA_PRESET_VALIDOS:
+        preset = "cifrao"
+
+    imagem_final = None
+    if tipo == "upload":
+        img = (icone_imagem or "").strip()
+        if not img:
+            raise ValueError("Selecione uma imagem (PNG, JPG ou WebP) para usar como logo.")
+        if len(img) > _MAX_ICONE_IMAGEM_CHARS:
+            raise ValueError("A imagem selecionada excede o limite permitido. Use uma imagem menor.")
+        if not _DATA_URL_IMAGEM_RE.match(img):
+            raise ValueError("Formato de imagem inválido. Envie um arquivo PNG, JPG ou WebP.")
+        imagem_final = img
+
+    _garantir_tabela_config_empresa()
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO configuracoes_empresa (id, nome_empresa, icone_tipo, icone_preset, icone_imagem, atualizado_em)
+                VALUES (1, %s, %s, %s, %s, now())
+                ON CONFLICT (id) DO UPDATE
+                    SET nome_empresa  = EXCLUDED.nome_empresa,
+                        icone_tipo    = EXCLUDED.icone_tipo,
+                        icone_preset  = EXCLUDED.icone_preset,
+                        icone_imagem  = EXCLUDED.icone_imagem,
+                        atualizado_em = now();
+                """,
+                (nome, tipo, preset, imagem_final),
+            )
+            conn.commit()
+
+    cfg = {
+        "nome_empresa": nome,
+        "icone_tipo": tipo,
+        "icone_preset": preset,
+        "icone_imagem": imagem_final,
+    }
+    with _config_empresa_cache_lock:
+        _config_empresa_cache = dict(cfg)
+    return cfg
+
+
+def resetar_configuracao_empresa() -> dict:
+    """Restaura nome e ícone da empresa para o padrão do sistema."""
+    return salvar_configuracao_empresa(
+        nome_empresa=EMPRESA_CONFIG_PADRAO["nome_empresa"],
+        icone_tipo=EMPRESA_CONFIG_PADRAO["icone_tipo"],
+        icone_preset=EMPRESA_CONFIG_PADRAO["icone_preset"],
+        icone_imagem=None,
+    )
