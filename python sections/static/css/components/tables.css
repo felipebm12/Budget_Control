@@ -131,7 +131,9 @@ thead th.th-sortable.sort-ativo .th-sort-icon {
   align-items: center;
   gap: .35rem;
   background: var(--cinza-50);
-  padding: .2rem .4rem;
+  padding: 0 .45rem;
+  min-height: 40px;
+  box-sizing: border-box;
   border-radius: 8px;
   border: 1px solid var(--cinza-200);
 }
@@ -144,9 +146,12 @@ thead th.th-sortable.sort-ativo .th-sort-icon {
   gap: .25rem;
   padding-left: .2rem;
 }
-.sel-ordenar {
+.grupo-ordenacao .sel-ordenar {
   font-size: .76rem;
-  padding: .25rem .5rem;
+  padding: 0 .5rem;
+  height: 30px;
+  min-height: 30px;
+  box-sizing: border-box;
   border-radius: 6px;
   border: 1px solid var(--cinza-300);
   background: var(--branco);
@@ -160,13 +165,23 @@ thead th.th-sortable.sort-ativo .th-sort-icon {
   background: var(--branco);
   border: 1px solid var(--cinza-300);
   border-radius: 6px;
-  padding: .28rem .6rem;
+  padding: 0 .65rem;
+  height: 30px;
+  box-sizing: border-box;
   font-size: .76rem;
   font-weight: 600;
   color: var(--cinza-700);
   cursor: pointer;
   transition: all .15s ease;
   user-select: none;
+}
+.painel-badges .btn-cadastrar-despesa {
+  height: 40px;
+  box-sizing: border-box;
+}
+.painel-badges .busca-input {
+  height: 40px;
+  box-sizing: border-box;
 }
 .btn-ordenacao:hover {
   background: var(--primaria-light);
