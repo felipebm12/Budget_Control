@@ -1,8 +1,9 @@
 # Technical Requirements Document (TRD) — BudgetControl SaaS
 
 > **Produto:** BudgetControl SaaS  
-> **Versão de referência:** v1.53  
+> **Versão de referência:** v1.54  
 > **Código-fonte:** `python sections/`  
+> **Documentação:** `markdowns/`  
 > **Migrações SQL:** `DB scripts/`  
 > **Documentos complementares:** [`Product Requirements.md`](./Product%20Requirements.md) | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | [`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md) | [`USER-FLOW.md`](./USER-FLOW.md) | [`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)
 
@@ -106,6 +107,9 @@ Todas exigem `@login_required` + `@admin_required`.
 | `PUT` | `/api/usuarios/<id>/senha` | Redefinição manual de senha pelo admin (`>= 8` chars) + revogação de sessões ativas |
 | `POST` | `/api/usuarios/<id>/enviar-link-reset` | Gera Magic Link e dispara e-mail assíncrono via `ThreadPoolExecutor(max_workers=2)` (rate limit: 5/5min) |
 | `DELETE` | `/api/usuarios/<id>` | Exclui usuário (bloqueia auto-exclusão e exclusão do último admin ativo) |
+| `GET` | `/api/configuracao-empresa` | Retorna nome e ícone atuais da empresa (`@login_required`) |
+| `PUT` | `/api/configuracao-empresa` | Atualiza nome (2–80 chars) e ícone (`preset` ou `upload` Data URL PNG/JPG/WebP <= 220 KB) (`@admin_required`) |
+| `DELETE` | `/api/configuracao-empresa` | Restaura nome e ícone da empresa para o padrão do sistema (`@admin_required`) |
 
 ### 4.3 Dashboard, Despesas e Cadastros Auxiliares
 
@@ -190,7 +194,7 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
 3. **Health-Check Transparente:** conexões ociosas por `>= 15s` executam `SELECT 1;` antes de uso; conexões mortas são fechadas e repostas sem erro para o cliente.
 4. **Pré-aquecimento Assíncrono:** `preaquecer_pool_async()` aquece o handshake TCP/TLS ao carregar `/login`.
 5. **Envio SMTP Não-Bloqueante:** `ThreadPoolExecutor(max_workers=2)` evita travamento de workers HTTP durante envio de e-mails de recuperação.
-6. **Evolução Idempotente:** `_garantir_coluna_setor_destino` e `_garantir_coluna_permissoes` protegem ambientes em transição sem exigir downtime manual.
+6. **Evolução Idempotente:** `_garantir_coluna_setor_destino`, `_garantir_coluna_permissoes` e `_garantir_tabela_config_empresa` protegem ambientes em transição sem exigir downtime manual.
 
 ---
 
@@ -215,5 +219,5 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
 Antes de qualquer release ou merge em `main`:
 1. Compilação limpa sem erros de sintaxe: `python -m py_compile "python sections"/*.py`.
 2. Zero imports circulares (respeito estrito ao grafo em [`ARCHITECTURE.md`](./ARCHITECTURE.md)).
-3. Validação de RLS ativo em todas as 10 tabelas no Supabase (`rowsecurity = true`).
+3. Validação de RLS ativo em todas as 11 tabelas no Supabase (`rowsecurity = true`).
 4. Verificação de ausência de segredos ou arquivos `.env` no `git status`.

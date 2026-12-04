@@ -6,10 +6,10 @@
 
 ## 1. Contexto do Projeto
 
-- **Produto:** BudgetControl SaaS (v1.53) — Sistema corporativo de Controle Orçamentário e Gestão de Despesas Empresariais.
+- **Produto:** BudgetControl SaaS (v1.54) — Sistema corporativo de Controle Orçamentário e Gestão de Despesas Empresariais.
 - **Stack:** Python 3.10+ (Flask, Flask-Login, Gunicorn, `psycopg2-binary`, `bcrypt`, ReportLab) + PostgreSQL/Supabase + Frontend HTML5/CSS3/Vanilla JS (`SweetAlert2` e `html2canvas`).
-- **Atenção ao caminho de código:** todo o código-fonte Python, templates e assets estáticos residem na pasta **`python sections/`** (com espaço no nome — sempre coloque entre aspas em comandos shell, ex.: `"python sections/app.py"`).
-- **Idioma padrão:** português brasileiro (`pt-BR`) para textos de interface, mensagens de erro, nomes de funções/variáveis de domínio, commits e documentação.
+- **Atenção ao caminho de código:** todo o código-fonte Python, templates e assets estáticos residem na pasta **`python sections/`** (com espaço no nome — sempre coloque entre aspas em comandos shell, ex.: `"python sections/app.py"`). A documentação em Markdown reside em **`markdowns/`**.
+- **Idioma padrão:** português brasileiro (`pt-BR`) para textos de interface, mensagens de erro, nomes de funções/variáveis de domínio, commits e documentação. Evitar emojis na documentação e na interface.
 
 ---
 
@@ -19,11 +19,11 @@ Em caso de dúvida sobre o comportamento atual ou esperado do sistema, consulte 
 
 1. **Código-fonte e Scripts SQL** (`python sections/*.py`, `python sections/static/css/style.css`, `python sections/templates/*.html`, `DB scripts/*.sql`) — verdade absoluta do que roda em produção.
 2. **[`TRD.md`](./TRD.md)** — requisitos técnicos formais, variáveis de ambiente, contratos da API REST, rate limits e headers de segurança.
-3. **[`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md)** — esquema completo das 10 tabelas, constraints, índices, triggers e regras de acesso (RLS + RBAC).
+3. **[`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md)** — esquema completo das 11 tabelas, constraints, índices, triggers e regras de acesso (RLS + RBAC).
 4. **[`ARCHITECTURE.md`](./ARCHITECTURE.md)** — limites de camadas, ciclo de requisições, grafo de dependências e resiliência.
 5. **[`Product Requirements.md`](./Product%20Requirements.md)** — regras de negócio, escopo MVP vs. pós-MVP e critérios de aceite.
-6. **[`USER-FLOW.md`](./USER-FLOW.md)** — jornadas completas do usuário, fluxos de autenticação, CRUDs e exportações.
-7. **[`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)** — tokens visuais ativos, tipografia, componentes e acessibilidade.
+6. **[`USER-FLOW.md`](./USER-FLOW.md)** — jornadas completas do usuário, fluxos de autenticação, CRUDs, identidade da empresa e exportações.
+7. **[`DESIGN-SYSTEM.md`](./DESIGN-SYSTEM.md)** — paleta ativa (`#d9642b`), tipografia, 10 diretrizes de UI/UX, componentes e acessibilidade.
 8. **[`IMPLEMENTATION-PLAN.md`](./IMPLEMENTATION-PLAN.md)** — estado atual entregue e roadmap evolutivo faseado.
 9. **[`README.md`](./README.md)** — visão geral, instruções de instalação e catálogo de endpoints.
 
@@ -41,7 +41,7 @@ Em caso de dúvida sobre o comportamento atual ou esperado do sistema, consulte 
   - `report.py` / `pdf_fonts.py`: geração de PDF com dados já prontos; sem acesso direto ao banco.
 - **Contrato de respostas HTTP/JSON:** erros retornam `{"erro": "mensagem clara em pt-BR"}` com código apropriado (`400`, `401`, `403`, `404`, `429`, `500`), nunca expondo stack traces.
 - **Validação e segurança em mutações:** toda rota `POST/PUT/DELETE` exige autenticação (`@login_required`), autorização (`@admin_required` ou `_negar_se_sem_permissao`), validação de tipos/limites (`_validar_valor_monetario`) e token CSRF (`X-CSRF-Token` / `_csrf_token`).
-- **Frontend Vanilla enxuto:** HTML5 semântico + CSS3 em `python sections/static/css/style.css` (respeitando o bloco final de refinamento visual) + JavaScript Vanilla com `fetch`, `SweetAlert2` e `tabular-nums` em valores financeiros.
+- **Frontend Vanilla enxuto:** HTML5 semântico + CSS3 modular em `python sections/static/css/` + JavaScript Vanilla com `fetch`, `SweetAlert2` (`reverseButtons: true`), validação inline (`mostrarErroCampo`) e `tabular-nums` em valores financeiros.
 
 ---
 
@@ -66,12 +66,12 @@ Sem autorização **explícita e nominal** do usuário, agentes de IA **NUNCA** 
 1. **Explorar antes de editar:** leia os arquivos relevantes e verifique como o padrão já está implementado no repositório (ex.: como rotas validam permissões ou como modais são estilizados).
 2. **Planejar com escopo mínimo:** altere apenas o necessário para atender o pedido. Não refatore código não relacionado nem remova comentários existentes sem solicitação explícita.
 3. **Respeitar as fronteiras de arquitetura:**
-   - Queries SQL e lógica de persistência → `python sections/database.py` (e migração em `DB scripts/` quando aplicável).
-   - Rotas HTTP, validação de entrada, auth/permissões e serialização → `python sections/app.py`.
-   - Geração de PDF → `python sections/report.py` e `python sections/pdf_fonts.py`.
-   - Estilos → `python sections/static/css/` (manifesto `style.css` + módulos `base/`, `layout/`, `components/` e `pages/auth.css`, respeitando `base/refinamento.css` no final da cascata).
-   - Scripts → `python sections/static/js/app/` (`core.js`, `utils.js`, `dashboard.js`, `entidades.js`, `filtros-export.js`, `despesas-modal.js`, `orcamento.js`, `usuarios.js`, `init.js`) + bibliotecas locais em `static/js/`.
-   - Interface → `python sections/templates/` (`index.html`, `login.html`, `redefinir_senha.html` + `layouts/base.html`, `partials/` e `modals/`).
+   - Queries SQL e lógica de persistência -> `python sections/database.py` (e migração em `DB scripts/` quando aplicável).
+   - Rotas HTTP, validação de entrada, auth/permissões e serialização -> `python sections/app.py`.
+   - Geração de PDF -> `python sections/report.py` e `python sections/pdf_fonts.py`.
+   - Estilos -> `python sections/static/css/` (manifesto `style.css` + módulos `base/`, `layout/`, `components/` e `pages/auth.css`, respeitando a paleta `#d9642b` em `base/tokens.css` e `base/refinamento.css`).
+   - Scripts -> `python sections/static/js/app/` (`core.js`, `utils.js`, `dashboard.js`, `entidades.js`, `filtros-export.js`, `despesas-modal.js`, `orcamento.js`, `usuarios.js`, `empresa.js`, `init.js`) + bibliotecas locais em `static/js/`.
+   - Interface -> `python sections/templates/` (`index.html`, `login.html`, `redefinir_senha.html` + `layouts/base.html`, `partials/` incluindo `empresa_icone.html`, e `modals/` incluindo `identidade_empresa.html`).
 4. **Validar:** execute o checklist da Seção 5 antes de finalizar.
 5. **Reportar com clareza:** resuma o que mudou, quais arquivos foram tocados, o que foi validado e eventuais pré-requisitos (como rodar um script SQL ou configurar uma variável no `.env`).
 
@@ -79,23 +79,23 @@ Sem autorização **explícita e nominal** do usuário, agentes de IA **NUNCA** 
 
 ## 4. Regras: O que FAZER vs. O que EVITAR
 
-### ✅ O que FAZER
+### O que FAZER
 - **SQL 100% parametrizado:** use sempre placeholders `%s` do `psycopg2` em `database.py`.
 - **Usar `get_db_connection()`:** sempre obtenha conexões pelo context manager do pool fork-safe em `database.py`.
 - **Proteger todas as novas rotas:** aplique `@login_required`, `@admin_required` ou verificação `current_user.tem_permissao("<chave>")` conforme o nível de acesso exigido.
 - **Validar entrada no backend:** nunca confie apenas em validação do frontend; valide tipos, limites monetários (`_validar_valor_monetario`), tamanhos de string e chaves estrangeiras no servidor.
 - **Sanitizar saídas sensíveis:** use `_sanitizar_celula_csv` em novos campos CSV, `_esc` em novos campos de PDF ReportLab e `html.escape` em templates de e-mail.
-- **Usar tokens CSS ativos:** utilize as variáveis definidas no bloco `Refinamento visual: painel operacional` de `style.css` (`--primaria`, `--verde`, `--vermelho`, `--azul`, `--roxo`, `--ambar`, `--cinza-*`, `--radius`, `--sombra-*`).
-- **Invalidar cache de usuário:** ao alterar dados, status ou permissões em `usuarios`, chame `invalidar_cache_usuario(user_id)`.
+- **Usar tokens CSS ativos e diretrizes de UI/UX:** utilize as variáveis da paleta `#d9642b` (`--primaria`, `--primaria-hover`, `--primaria-light`, `--primaria-border`, `--verde`, `--vermelho`, `--azul`, `--roxo`, `--ambar`, `--cinza-*`, `--radius`, `--sombra-*`) e siga os 10 padrões de UI/UX documentados em `DESIGN-SYSTEM.md`.
+- **Invalidar caches ao atualizar estado:** chame `invalidar_cache_usuario(user_id)` ao alterar `usuarios` e `invalidar_cache_config_empresa()` ao alterar `configuracoes_empresa`.
 - **Preservar compatibilidade Gunicorn/Render:** mantenha inicialização lazy/fork-safe do pool de banco e sem estado mutável global não sincronizado (use `threading.Lock` se necessário).
 
-### ❌ O que EVITAR
+### O que EVITAR
 - **Nunca** escrever SQL diretamente em `app.py`, `report.py` ou templates.
 - **Nunca** importar `app.py` dentro de `database.py`, `report.py` ou `config.py` (evitar dependência circular).
 - **Nunca** expor stack traces, credenciais, tokens ou conteúdo de `.env` em respostas HTTP, logs ou commits.
 - **Nunca** introduzir frameworks pesados de frontend (React, Tailwind, Bootstrap, jQuery) ou novas dependências Python sem aprovação explícita — o projeto é intencionalmente enxuto em Vanilla JS e CSS modular.
 - **Nunca** desabilitar ou enfraquecer proteções existentes (CSRF `before_request`, rate limiting, `bcrypt`, `sslmode="require"`, headers de segurança, travas do último admin).
-- **Nunca** editar apenas o `:root` de `static/css/base/tokens.css` esperando alterar cores em produção, pois `static/css/base/refinamento.css` (último import de `style.css`) sobrescreve esses valores.
+- **Nunca** editar apenas `static/css/base/tokens.css` sem verificar `static/css/base/refinamento.css` (último import de `style.css`).
 - **Nunca** retornar mensagens que revelem se um usuário/e-mail existe em fluxos públicos (`/login`, `/esqueci-senha`).
 
 ---
@@ -104,21 +104,21 @@ Sem autorização **explícita e nominal** do usuário, agentes de IA **NUNCA** 
 
 Antes de considerar uma tarefa concluída, verifique todos os itens aplicáveis:
 
-- [ ] **Sintaxe Python válida:** executar `python3 -m py_compile "python sections"/*.py` sem erros.
+- [ ] **Sintaxe Python e JS válida:** executar `python3 -m py_compile "python sections"/*.py` e `node --check "python sections/static/js/app/"*.js` sem erros.
 - [ ] **Sem imports quebrados ou circulares:** respeita o grafo de dependências de `ARCHITECTURE.md`.
 - [ ] **Segurança e RBAC:** novas rotas possuem autenticação, checagem de permissão, validação de payload e não burlam CSRF.
 - [ ] **Banco de dados seguro:** queries parametrizadas, sem quebra de integridade referencial e migração SQL documentada/idempotente se houve alteração de schema.
-- [ ] **UI e Design System:** usa tokens ativos do `DESIGN-SYSTEM.md`, mantém `tabular-nums` em valores financeiros, funciona em desktop e mobile (`≤ 768px` e `≤ 480px`) e inclui `aria-label` em botões de ícone.
-- [ ] **Exportações preservadas:** se alterou campos de despesa ou orçamento, verificar impacto em PDF (`report.py`), CSV (`/api/exportar-csv`) e PNG (`index.html`).
+- [ ] **UI e Design System:** usa tokens ativos do `DESIGN-SYSTEM.md`, mantém `tabular-nums` em valores financeiros, funciona em desktop e mobile (`<= 768px` e `<= 480px`), inclui rótulos acima dos campos, erros inline e atributos ARIA adequados.
+- [ ] **Exportações preservadas:** se alterou campos de despesa ou orçamento, verificar impacto em PDF (`report.py`), CSV (`/api/exportar-csv`) e PNG (`filtros-export.js`).
 - [ ] **Higiene de Git:** nenhum arquivo `.env`, log temporário ou PDF de teste foi incluído acidentalmente (`git status` limpo de artefatos indesejados).
-- [ ] **Documentação sincronizada:** `README.md`, `Product Requirements.md`, `DESIGN-SYSTEM.md` ou `ARCHITECTURE.md` atualizados se houve mudança estrutural.
+- [ ] **Documentação sincronizada:** documentos em `markdowns/` atualizados se houve mudança estrutural, sem uso de emojis.
 
 ---
 
 ## 6. Tratamento de Conflitos e Ambiguidades
 
 1. **Conflito entre documentação e código:** o código em produção prevalece para entender o comportamento atual; reporte a divergência ao usuário e proponha alinhar a documentação (ou corrigir o código, se for um bug evidente).
-2. **Conflito no `style.css` (tokens antigos vs. refinamento operacional):** considere sempre o bloco final (`/* ── Refinamento visual: painel operacional ── */`) como padrão oficial.
+2. **Conflito no `style.css`:** considere sempre `static/css/base/refinamento.css` (último import da cascata) como padrão oficial ativo.
 3. **Requisitos subespecificados:** se uma solicitação envolver mudança destrutiva de banco, nova permissão granular, alteração de regra de negócio financeira ou nova dependência externa, **pergunte antes de assumir**.
 4. **Alterações de schema em produção:** prefira sempre migrações retrocompatíveis e idempotentes (`IF NOT EXISTS`, valores `DEFAULT`) para evitar downtime entre deploy de código e execução do SQL no Supabase.
 

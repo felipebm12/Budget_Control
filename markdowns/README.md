@@ -1,110 +1,105 @@
-# 💰 BudgetControl SaaS v1.53
+# BudgetControl SaaS v1.54
 
 Sistema corporativo completo de **Controle Orçamentário e Gestão de Despesas Empresariais** com backend em Python (PostgreSQL / Supabase), geração de relatórios em PDF com ReportLab, interface web responsiva com Flask e CLI via terminal.
 
 ---
 
-## 📋 Funcionalidades
+## Funcionalidades
 
-- 🌐 **Dashboard Web Interativo e Responsivo**:
-  - Interface moderna com paleta corporativa, cards de KPIs dinâmicos e tabelas responsivas.
-  - Alternância instantânea entre **Visão Resumida** (consolidado mês a mês) e **Visão Detalhada** (lançamentos individuais com ações).
-  - Estrutura de frontend desacoplada com folha de estilos externa em `static/css/style.css`.
-- 🧭 **Menu Suspenso do Sistema (Ações Rápidas)**:
-  - Header limpo e organizado com menu suspenso em dropdown categorizado:
+- **Dashboard Web Interativo e Responsivo**:
+  - Interface corporativa com paleta baseada em `#d9642b`, cards de KPIs dinâmicos e tabelas responsivas.
+  - Alternância instantânea entre **Visão Resumida** (consolidado mês a mês) e **Visão Detalhada** (lançamentos individuais com ações), preservando a posição de rolagem de cada visão.
+  - Estrutura de frontend modularizada em CSS (`static/css/base/`, `layout/`, `components/`, `pages/`) e JavaScript Vanilla (`static/js/app/`).
+- **Identidade da Empresa Personalizável (Exclusivo Administrador)**:
+  - Modal **Identidade da Empresa** no menu *Administração* permitindo personalizar o **nome da empresa** e o **ícone/logo** (escolha entre 10 ícones predefinidos ou upload de imagem PNG/JPG/WebP redimensionada automaticamente).
+  - Pré-visualização ao vivo do cabeçalho e sincronização automática com o cabeçalho principal, tela de login e tela de recuperação de senha, acompanhados da legenda *"Gestão empresarial de despesas"*.
+  - Botão **Restaurar padrão** isolado como ação destrutiva com confirmação preventiva.
+- **Menu Suspenso do Sistema (Ações Rápidas)**:
+  - Header limpo e organizado com menu suspenso categorizado:
     - **Lançamentos & Cadastros**: *Nova Despesa*, *Setores*, *Fornecedores*, *Categorias* e *Orçamento por Setor*.
-    - **Relatórios & Manutenção**: *Exportar PDF* e *Limpar Despesas*.
-    - Fechamento inteligente ao clicar fora, selecionar um item ou pressionar `Esc`.
-- 📅 **Filtro Dinâmico por Intervalo de Datas**:
-  - Seleção livre do período desejado nos campos **De** e **Até**.
-  - **Atalhos rápidos de navegação**:
+    - **Relatórios & Manutenção**: *Exportar PDF*, *Exportar CSV*, *Exportar Imagem (PNG)* e *Trocar Senha*.
+    - **Administração**: *Usuários* e *Identidade da Empresa*.
+    - **Zona de Perigo**: *Limpar Despesas* (isolado por divisor visual dedicado).
+  - Fechamento ao clicar fora, selecionar um item ou pressionar `Esc`.
+- **Filtro Dinâmico por Intervalo de Datas**:
+  - Seleção livre do período desejado nos campos **Data inicial** e **Data final** (com rótulos sempre visíveis acima dos campos).
+  - **Atalhos rápidos de navegação** (com indicação de seleção além da cor via marcador visual e `aria-pressed`):
     - `Este Mês` *(selecionado por padrão)*
     - `Mês Anterior`
     - `Este Ano`
     - `Ano Anterior`
     - `Todo o Período`
   - **Gaveta Retrátil de Filtros Avançados**:
-    - Filtros por **Setor**, **Fornecedor** e **Categoria** recolhidos em um painel expansível com botão intuitivo `Filtros`.
-    - Badge dinâmico informando a quantidade de filtros ativos (ex: `1`, `2`, `3`), mantendo a barra visualmente limpa e objetiva sem perder a visibilidade dos critérios aplicados.
-    - Botão dedicado **Limpar Filtros** para resetar os critérios com 1 clique.
-  - Busca textual instantânea na tabela detalhada (filtra em tempo real por descrição, setor, fornecedor, categoria, destino ou data).
-- 📊 **Orçamento por Setor**:
+    - Filtros por **Setor**, **Setor de Destino**, **Fornecedor** e **Categoria** recolhidos em painel expansível com contador de filtros ativos e botão **Limpar Filtros**.
+  - Busca textual instantânea na tabela detalhada (filtra em tempo real por descrição, setor, setor de destino, fornecedor, categoria, destino ou data).
+- **Orçamento por Setor**:
   - Tabela dedicada `orcamentos_setores` com tetos definidos por setor, ano e mês.
-  - **Carregamento Automático**: ao selecionar o setor ou alterar o ano no dropdown, a grade de 12 meses é carregada instantaneamente, sem necessidade de cliques adicionais.
+  - Indicador de progresso em 3 etapas (*1. Selecionar Setor e Ano* -> *2. Definir Valores Mensais* -> *3. Conferir Resumo*).
+  - Botão **Carregar** desativado com instrução clara enquanto nenhum setor estiver selecionado.
   - **Grade de 12 Meses**: edição rápida com salvamento automático ao sair do campo (`blur`) ou pressionar `Enter`.
-  - **Opção "Aplicar para todos os meses"**:
-    - Replica valores para todos os outros 11 meses em tempo real enquanto você digita.
-    - Executa persistência atômica em lote no banco de dados.
-  - **Resumo Comparativo por Setor**: aba visual com cards mostrando orçamento, gasto executado, saldo e status de alerta por setor.
-  - **Cálculo Real na Visão Resumida**: os valores da coluna "Orçado" refletem fielmente os orçamentos cadastrados por setor (meses não definidos exibem R$ 0,00).
-- 🏢 **Gestão Completa de Setores, Fornecedores & Categorias**:
-  - **Setores (Departamentos / Centros de Custo)**: CRUD completo com contagem de lançamentos e montante total gasto.
-  - **Fornecedores (Parceiros Comerciais)**: CRUD completo com busca instantânea e proteção contra exclusão de entidades com lançamentos vinculados.
-  - **Categorias (Rubricas & Classificações)**: CRUD completo acessível pelo Menu do Sistema, com busca instantânea, badges de contagem de despesas, total financeiro executado e validação de exclusão.
-  - Modais interativos com feedback visual e confirmações via **SweetAlert2**.
-- ➕ **Cadastro & Edição de Despesas Empresariais**:
-  - **Campos Limpos por Padrão**: ao abrir a tela de nova despesa (pelo menu ou pelo atalho na tabela), todos os campos (descrição, valor, setor, fornecedor, categoria e destino) iniciam completamente vazios, com a data de compra definida para o dia atual.
-  - **Edição de Lançamentos**: botão dedicado de edição na coluna **Ações** da Visão Detalhada que abre o modal pré-populado com os dados do lançamento para atualização imediata (`PUT /api/despesas/<id>`).
-  - Registro discriminando: *Descrição*, *Valor*, *Data da Compra*, *Setor Responsável*, *Fornecedor*, *Categoria* e *Destino/Finalidade*.
-  - Sincronização automática imediata com a grade do dashboard e o resumo orçamentário.
-- 📈 **Cards Inteligentes na Visão Detalhada**:
-  - **Categoria Mais Custosa**: substituiu o gasto médio geral, identificando automaticamente a rubrica que acumulou o maior montante no período e filtros vigentes, com o total financeiro discriminado no subtítulo.
-- 🔀 **Ordenação Multicoluna da Grade**:
-  - Botão dedicado **Crescente / Decrescente** com alternador de direção na barra de ferramentas.
-  - Dropdown dinâmico de seleção de coluna adaptado à visão ativa (Mês, Orçado, Gasto, Saldo, % na Resumida; Data, Valor, Descrição, Setor, Fornecedor, Categoria, Destino na Detalhada).
-  - Cabeçalhos de coluna clicáveis (`<th>`) com indicadores visuais `▲` e `▼` e sincronização bidirecional.
-- 🗑️ **Exclusão e Limpeza de Despesas**:
-  - Exclusão individual com confirmação visual via SweetAlert2.
-  - Botão de **Limpar Despesas** para remoção em massa com dupla confirmação preventiva.
-- 📥 **Exportação em PDF**:
-  - Geração de relatório com 1 clique respeitando exatamente os filtros ativos (datas, setor, fornecedor, categoria e visão selecionada).
-  - Arquivos salvos automaticamente na pasta `Exportações/` com timestamp.
-- 🚨 **Status e Alertas Orçamentários**:
-  - Indicadores visuais dinâmicos em 3 faixas percentuais com badges e barras de progresso:
-    - 🟢 **Dentro do orçamento**: consumo abaixo de 80% do teto definido.
-    - 🟡 **Perto do orçamento**: consumo entre 80% e 99%, sinalizando atenção preventiva.
-    - 🔴 **Acima do orçamento**: consumo em 100% ou superior, com alerta visual de estouro orçamentário.
-- 🔐 **Autenticação, Recuperação de Senha por E-mail & Controle de Acesso**:
-  - Sistema completo de login baseado em sessões seguras com `Flask-Login`, proteção de rotas (`@login_required`), rate limiting em memória contra força bruta e senhas criptografadas com `bcrypt` (cost 12).
-  - **Recuperação de Senha via Magic Link por E-mail (`/esqueci-senha` e `/redefinir-senha/<token>`)**:
-    - Geração de token criptográfico temporário (`secrets.token_urlsafe(32)`) com validade configurável (padrão: 30 minutos) e **uso único**.
-    - Armazenamento seguro: apenas o hash **SHA-256** do token é gravado na tabela `tokens_recuperacao_senha`, invalidando tokens anteriores automaticamente.
-    - Proteção contra enumeração de usuários e envio assíncrono via **SMTP** (`STARTTLS`/`SSL`) com fallback automático no console em ambiente de desenvolvimento.
-  - Header interativo com avatar do usuário autenticado, identificação de perfil (`admin`/`usuario`) e botão de logout.
-  - Modal interativo para **Troca de Senha** com validação de complexidade mínima (8 caracteres) e confirmação visual instantânea.
-  - Script CLI `reset_senha.py` para redefinição emergencial de senhas diretamente pelo terminal.
-- 👥 **Gestão de Usuários e Permissões Granulares (Painel do Administrador)**:
-  - Painel modal de gerenciamento acessível pelo Menu do Sistema (exclusivo para perfil `admin`).
-  - Busca e filtragem em tempo real de usuários cadastrados por login, nome completo ou **e-mail**.
-  - Cadastro e edição de operadores com **e-mail obrigatório e único**, validações de login, senha segura, seleção de perfil (`admin` ou `usuario`) e configuração de **permissões granulares** (`jsonb`).
-  - Redefinição de senha individual de qualquer operador diretamente pelo administrador: opção de **disparar Magic Link por e-mail com 1 clique** ou definir senha manualmente.
-  - Travas automáticas de integridade e segurança (proteção contra auto-exclusão, auto-bloqueio e garantia de ao menos um administrador ativo).
-  - Rotas de API protegidas com o decorator `@admin_required`.
-- 💻 **CLI via Terminal**:
-  - Script autônomo `main.py` para geração de relatórios diretos pelo console.
+  - **Opção "Aplicar para todos os meses"**: replica valores em tempo real e executa persistência atômica em lote.
+  - **Resumo Comparativo por Setor**: aba visual com cards mostrando orçamento, gasto executado, saldo e status por setor, com exportação em PDF, CSV e PNG.
+- **Gestão Completa de Setores, Fornecedores & Categorias**:
+  - CRUD completo em modais dedicados com busca instantânea, preservação de rolagem/filtro após edições, estados vazios informativos com próximo passo e proteção visual/lógica contra exclusão de entidades com lançamentos vinculados.
+  - Setores possuem a flag `Realiza Compras` para distinguir setores compradores de setores destinatários.
+- **Cadastro & Edição de Despesas Empresariais**:
+  - Formulários com validação inline explicativa junto a cada campo, campos limpos por padrão no novo lançamento e preservação da posição da lista + destaque suave da linha ao retornar de uma edição.
+  - Registro discriminando: *Descrição*, *Valor*, *Data da Compra*, *Setor Responsável*, *Setor de Destino*, *Fornecedor*, *Categoria* e *Destino/Finalidade* (até 500 caracteres).
+- **Cards Inteligentes na Visão Detalhada**:
+  - Exibe quantidade de lançamentos, soma total, **Categoria Mais Custosa** e **Maior Lançamento**.
+- **Ordenação Multicoluna da Grade**:
+  - Controle de ordenação alinhado ao botão **Nova Despesa** (`40px` de altura) com dropdown de coluna, alternador **Crescente / Decrescente** e cabeçalhos clicáveis (`<th>`).
+- **Exclusão e Limpeza de Despesas**:
+  - Ações destrutivas separadas visualmente das ações rotineiras nas tabelas e no menu.
+  - Confirmação via SweetAlert2 com posicionamento padronizado (`Cancelar` à esquerda, ação principal à direita).
+- **Exportação em PDF, CSV e Imagem (PNG)**:
+  - Geração de relatórios respeitando os filtros ativos; PDFs salvos na pasta `Exportações/` com timestamp e CSVs sanitizados contra *CSV Formula Injection*.
+- **Status e Alertas Orçamentários**:
+  - Indicadores visuais com texto explícito, badge e barra de progresso em 3 faixas:
+    - **Dentro do orçamento**: consumo abaixo de 80% do teto definido.
+    - **Perto do orçamento**: consumo entre 80% e 99%, sinalizando atenção preventiva.
+    - **Acima do orçamento**: consumo em 100% ou superior (ou gasto sem orçamento definido).
+- **Autenticação, Recuperação de Senha por E-mail & Controle de Acesso**:
+  - Login com `Flask-Login`, proteção CSRF dupla, rate limiting em memória, `bcrypt` (cost 12) e tela de login alinhada à identidade visual da empresa.
+  - **Recuperação de Senha via Magic Link (`/esqueci-senha` e `/redefinir-senha/<token>`)**: indicador de progresso em 3 etapas, token de uso único armazenado como hash **SHA-256** em `tokens_recuperacao_senha`, validação inline e envio assíncrono via **SMTP**.
+  - Modal de **Troca de Senha** e script CLI `reset_senha.py` para redefinição emergencial pelo terminal.
+- **Gestão de Usuários e Permissões Granulares (Painel do Administrador)**:
+  - CRUD completo de usuários (`@admin_required`), configuração das **8 permissões granulares** (`jsonb`), disparo de Magic Link ou redefinição manual de senha, travas de proteção do último administrador e explicação acessível em botões bloqueados.
+- **CLI via Terminal**:
+  - Script autônomo `main.py` para geração de relatórios PDF pelo console.
 
 ---
 
-## 📁 Estrutura do Projeto
+## Estrutura do Projeto
 
-```
+```text
 Budget_Control/
 ├── DB scripts/
 │   ├── add_usuarios.sql           # Migração de usuários, e-mail, permissões e tokens de recuperação
 │   ├── inserts.sql
 │   ├── migrationwithupdates.sql   # Tabelas base, constraints e triggers
 │   ├── rollbacksec.sql            # Script de reversão
+│   ├── security_hardening_rls.sql # Ativação de Row Level Security (RLS)
 │   └── teste.sql
 ├── Documentation/
 │   ├── BudgetControl_Documentacao_Sistema_v1.00.docx
 │   └── BudgetControl_Documentacao_Sistema_v1.00.pdf
 ├── Exportações/                   # PDFs gerados pelo sistema
 ├── Logs/                          # Arquivos de log
-├── README.md                      # Documentação completa
+├── markdowns/                     # Documentação técnica e de produto em Markdown
+│   ├── AI-AGENTS.md
+│   ├── ARCHITECTURE.md
+│   ├── DATABASE-SCHEMA.md
+│   ├── DESIGN-SYSTEM.md
+│   ├── IMPLEMENTATION-PLAN.md
+│   ├── Product Requirements.md
+│   ├── README.md
+│   ├── TRD.md
+│   └── USER-FLOW.md
 └── python sections/
     ├── .env                       # Credenciais do banco e SMTP (ignorado no Git)
     ├── config.py                  # Leitura de variáveis de ambiente (Banco, Flask e SMTP)
-    ├── database.py                # Camada de dados, consultas SQL, usuários e tokens (psycopg2)
+    ├── database.py                # Camada de dados, SQL, usuários, tokens e identidade da empresa
     ├── gerar_documentacao.py      # Gerador automatizado de documentação (PDF e DOCX)
     ├── pdf_fonts.py               # Registro de fontes Google Sans para ReportLab
     ├── report.py                  # Geração de PDFs com ReportLab (resumido, detalhado e setores)
@@ -113,10 +108,12 @@ Budget_Control/
     ├── reset_senha.py             # CLI para redefinição emergencial de senhas
     ├── requirements.txt           # Dependências Python
     ├── static/
-    │   ├── css/
-    │   │   └── style.css          # Estilos desacoplados do dashboard
-    │   └── js/                    # Bibliotecas locais (SweetAlert2, html2canvas)
+    │   ├── css/                   # style.css + base/, layout/, components/, pages/auth.css
+    │   └── js/                    # app/ (10 módulos Vanilla JS) + bibliotecas locais
     └── templates/
+        ├── layouts/base.html
+        ├── partials/              # header, empresa_icone, filtros, kpis, tabelas, footer
+        ├── modals/                # despesa_nova/editar, entidades, orcamento, usuarios, identidade_empresa
         ├── index.html             # Interface Web do Dashboard
         ├── login.html             # Tela de Login Responsiva
         └── redefinir_senha.html   # Fluxo de Solicitação e Redefinição de Senha por Token
@@ -124,58 +121,28 @@ Budget_Control/
 
 ---
 
-## 🗄️ Modelo de Dados (PostgreSQL / Supabase)
+## Modelo de Dados (PostgreSQL / Supabase)
 
-```
-┌────────────────────────┐         ┌────────────────────────┐         ┌────────────────────────┐
-│   orcamentos_anuais    │         │   orcamentos_mensais   │         │        despesas        │
-├────────────────────────┤         ├────────────────────────┤         ├────────────────────────┤
-│ id (PK, SERIAL)        │───1:N──▶│ id (PK, SERIAL)        │───1:N──▶│ id (PK, SERIAL)        │
-│ ano                    │         │ orcamento_anual_id(FK) │         │ orcamento_mensal_id(FK)│
-│ valor_orcado           │         │ mes (1 a 12)           │         │ setor_id (FK setores)  │
-│ percentual_alerta      │         │ valor                  │         │ setor_destino_id (FK)  │
-│ descricao              │         └────────────────────────┘         │ fornecedor_id (FK forn)│
-└────────────────────────┘                                            │ rubrica_id (FK categ)  │
-                                                                      │ destino / descricao    │
-┌────────────────────────┐         ┌────────────────────────┐         │ valor / data_compra    │
-│        setores         │         │      fornecedores      │         └────────────────────────┘
-├────────────────────────┤         ├────────────────────────┤                     │
-│ id (PK, SERIAL)        │         │ id (PK, SERIAL)        │                     ▼
-│ nome / descricao       │         │ nome / descricao       │         ┌────────────────────────┐
-│ realiza_compras (BOOL) │         └────────────────────────┘         │   despesas_auditoria   │
-└────────────────────────┘                                            ├────────────────────────┤
-            │                                                         │ id (PK, SERIAL)        │
-            ▼                                                         │ despesa_id / acao      │
-┌────────────────────────┐         ┌────────────────────────┐         │ dados_anteriores (JSON)│
-│   orcamentos_setores   │         │        rubricas        │         │ dados_novos (JSON)     │
-├────────────────────────┤         ├────────────────────────┤         │ usuario / data_alter.  │
-│ id (PK, SERIAL)        │         │ id (PK, SERIAL)        │         └────────────────────────┘
-│ setor_id (FK setores)  │         │ nome (Categoria)       │
-│ ano / mes (1 a 12)     │         │ descricao              │         ┌────────────────────────┐
-│ valor                  │         └────────────────────────┘         │        usuarios        │
-│ UNIQUE(setor, ano, mes)│                                            ├────────────────────────┤
-└────────────────────────┘         ┌────────────────────────┐         │ id (PK, IDENTITY)      │
-                                   │tokens_recuperacao_senha│         │ username (UNIQUE)      │
-                                   ├────────────────────────┤         │ email (UNIQUE)         │
-                                   │ id (PK, IDENTITY)      │◀──1:N───│ senha_hash (bcrypt)    │
-                                   │ usuario_id (FK usuario)│         │ nome_completo / tipo   │
-                                   │ token_hash (SHA-256)   │         │ ativo (BOOL)           │
-                                   │ expira_em / usado_em   │         │ permissoes (JSONB)     │
-                                   │ ip_solicitante         │         │ criado_em/ultimo_acesso│
-                                   └────────────────────────┘         └────────────────────────┘
-```
+O banco possui **11 tabelas** no schema `public` (todas com Row Level Security habilitado):
+
+- `orcamentos_anuais`, `orcamentos_mensais`, `despesas`, `despesas_auditoria`
+- `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`
+- `usuarios`, `tokens_recuperacao_senha`
+- `configuracoes_empresa` (singleton `id = 1` armazenando `nome_empresa`, `icone_tipo`, `icone_preset` e `icone_imagem`)
+
+Consulte o diagrama completo e o dicionário de colunas em [`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md).
 
 ---
 
-## ⚙️ Pré-requisitos
+## Pré-requisitos
 
 - **Python** 3.10 ou superior
-- Instância PostgreSQL no **[Supabase](https://supabase.com)** (ou servidor local)
+- Instância PostgreSQL no [Supabase](https://supabase.com) (ou servidor local)
 - Dependências instaladas via `requirements.txt`
 
 ---
 
-## 🚀 Instalação e Execução
+## Instalação e Execução
 
 ### 1. Clonar o repositório
 ```bash
@@ -223,12 +190,11 @@ RESET_TOKEN_EXPIRA_MINUTOS=30
 ```bash
 python app.py
 ```
-Acesse no navegador:
-👉 **[http://127.0.0.1:5000](http://127.0.0.1:5000)**
+Acesse no navegador: [http://127.0.0.1:5000](http://127.0.0.1:5000)
 
 ---
 
-## 🔌 Rotas & API REST (Endpoints)
+## Rotas & API REST (Endpoints)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -238,6 +204,8 @@ Acesse no navegador:
 | `GET/POST` | `/esqueci-senha` | Solicitação de link temporário de recuperação de senha por e-mail |
 | `GET/POST` | `/redefinir-senha/<token>` | Validação do token de uso único e cadastro da nova senha |
 | `POST` | `/api/trocar-senha` | Troca de senha pelo próprio usuário autenticado |
+| `GET` | `/api/configuracao-empresa` | Retorna nome e ícone configurados da empresa |
+| `PUT/DELETE` | `/api/configuracao-empresa` | Atualiza ou restaura a identidade da empresa (`@admin_required`) |
 | `GET/POST` | `/api/usuarios` | Listagem e cadastro de usuários com e-mail obrigatório (`@admin_required`) |
 | `PUT/DELETE` | `/api/usuarios/<id>` | Edição de dados/e-mail/status e exclusão de usuário (`@admin_required`) |
 | `PUT` | `/api/usuarios/<id>/permissoes` | Atualização de permissões granulares de um usuário (`@admin_required`) |
@@ -246,7 +214,7 @@ Acesse no navegador:
 | `GET` | `/api/dados` | Dados consolidados por mês com orçamentos e gastos |
 | `GET/POST` | `/api/despesas` | Listagem filtrada e cadastro de nova despesa empresarial |
 | `PUT/DELETE` | `/api/despesas/<id>` | Edição e exclusão de despesa individual |
-| `DELETE/POST` | `/api/despesas/limpar-todas` | Limpeza de todas as despesas |
+| `DELETE/POST` | `/api/despesas/limpar-todas` | Limpeza de todas as despesas (`@admin_required`) |
 | `GET/POST` | `/api/setores` | Listagem e cadastro de setores |
 | `PUT/DELETE` | `/api/setores/<id>` | Edição e exclusão de setor (protegida contra vínculos) |
 | `GET/POST` | `/api/fornecedores` | Listagem e cadastro de fornecedores |
@@ -263,7 +231,7 @@ Acesse no navegador:
 
 ---
 
-## 🛠️ Stack Tecnológica
+## Stack Tecnológica
 
 | Camada | Tecnologias |
 |---|---|

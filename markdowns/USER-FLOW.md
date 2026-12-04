@@ -1,7 +1,7 @@
 # Fluxo do Usuário (User Flow) — BudgetControl SaaS
 
 > **Produto:** BudgetControl SaaS  
-> **Versão de referência:** v1.53  
+> **Versão de referência:** v1.54  
 > **Perfis suportados:** `admin` (acesso irrestrito) e `usuario` (controlado por 8 permissões granulares)
 
 ---
@@ -28,7 +28,8 @@ flowchart TD
     Menu --> Exportar["Exportações: PDF, CSV e PNG"]
     Menu --> TrocarSenha["Modal: Trocar Minha Senha"]
     Menu --> AdminUsers["Modal: Gestão de Usuários (Somente Admin)"]
-    Menu --> LimparDesp["Limpar Todas as Despesas (Somente Admin)"]
+    Menu --> Identidade["Modal: Identidade da Empresa (Somente Admin)"]
+    Menu --> LimparDesp["Zona de Perigo: Limpar Despesas (Somente Admin)"]
     Dashboard --> Logout["Sair (/logout)"] --> Login
 ```
 
@@ -46,8 +47,8 @@ sequenceDiagram
     U->>B: Acessa / ou /login
     B->>A: GET /login
     A->>D: Pré-aquecimento assíncrono do pool TLS
-    A-->>B: Renderiza login.html com _csrf_token
-    U->>B: Preenche usuário e senha e envia
+    A-->>B: Renderiza login.html com logo/nome da empresa e _csrf_token
+    U->>B: Preenche usuário e senha (validação inline) e envia
     B->>A: POST /login (username, password, _csrf_token)
     A->>A: Valida CSRF + Rate Limit (10/min IP, 6/min user)
     A->>D: Busca usuário e verifica hash bcrypt (cost 12)
@@ -60,30 +61,32 @@ sequenceDiagram
 ```
 
 **Regras de UX e Segurança:**
-- Se o usuário acessou uma URL protegida antes do login, o parâmetro `next` é validado contra *Open Redirect* (apenas caminhos locais).
+- A tela de login exibe a logo, o nome da empresa configurada e a legenda *"Gestão empresarial de despesas"*, mantendo apenas o link **"Esqueceu a senha?"** junto ao campo de senha.
+- Campos vazios exibem erro explicativo inline abaixo do respectivo campo.
+- Se o usuário acessou uma URL protegida antes do login, o parâmetro `next` é validado contra *Open Redirect*.
 - Ao exceder o limite de tentativas, o sistema exibe alerta de bloqueio temporário (HTTP `429`).
-- Se um administrador alterar permissões, desativar a conta ou redefinir a senha, o `session_version` é incrementado e o usuário é desconectado automaticamente na próxima requisição.
+- Alterações de permissões, status ou senha incrementam `session_version` e desconectam sessões antigas automaticamente.
 
 ---
 
 ## 3. Jornada 2 — Recuperação de Senha (Magic Link) e Troca de Senha
 
-### 3.1 Recuperação via `/esqueci-senha`
-1. Na tela de login, o usuário clica em **"Esqueci minha senha"**.
-2. Informa seu **usuário ou e-mail** cadastrado e envia o formulário.
+### 3.1 Recuperação via `/esqueci-senha` (Fluxo em 3 Etapas)
+O fluxo exibe indicador de progresso (**Etapa 1 de 3**: *Solicitar link* -> **Etapa 2 de 3**: *Abrir e-mail* -> **Etapa 3 de 3**: *Nova senha*):
+1. Na tela de login, o usuário clica em **"Esqueceu a senha?"**.
+2. Informa seu **usuário ou e-mail** cadastrado e envia o formulário (com validação inline).
 3. O sistema aplica rate limit (`5` tentativas / `5 min`), invalida tokens anteriores pendentes, gera um token criptográfico de 256 bits e grava apenas seu hash **SHA-256** em `tokens_recuperacao_senha` (validade padrão: **30 minutos**).
-4. O e-mail com o link é enviado de forma assíncrona via SMTP (em ambiente dev sem SMTP configurado, o link aparece no log do servidor).
-5. A interface sempre retorna uma **mensagem genérica de confirmação**, evitando enumeração de contas.
-6. Ao clicar no link `/redefinir-senha/<token>`:
-   - Se o token for inválido, expirado ou já utilizado → tela informa indisponibilidade e orienta nova solicitação.
-   - Se válido → usuário informa e confirma a nova senha (mínimo **8 caracteres**).
+4. O e-mail com o link é enviado de forma assíncrona via SMTP (em ambiente dev sem SMTP configurado, o link aparece no log do servidor) e a tela avança para a Etapa 2 com **mensagem genérica de confirmação** anti-enumeração.
+5. Ao clicar no link `/redefinir-senha/<token>` (Etapa 3):
+   - Se o token for inválido, expirado ou já utilizado -> tela informa indisponibilidade e orienta nova solicitação.
+   - Se válido -> usuário informa e confirma a nova senha (mínimo **8 caracteres**, com validação inline em tempo real).
    - Ao salvar, o token é marcado como usado (`usado_em = now()`), a senha é atualizada em `bcrypt`, `session_version` é incrementado e o usuário é redirecionado ao `/login`.
 
 ### 3.2 Troca de Senha Autenticada
-1. No header ou menu, o usuário abre o modal **Trocar Senha**.
-2. Informa *Senha Atual*, *Nova Senha* (`>= 8` caracteres) e *Confirmação*.
+1. No menu do sistema, o usuário abre o modal **Trocar Senha**.
+2. Informa *Senha Atual*, *Nova Senha* (`>= 8` caracteres) e *Confirmação* (validação inline junto aos campos).
 3. O frontend envia `POST /api/trocar-senha` com `X-CSRF-Token`.
-4. Em caso de sucesso, o SweetAlert2 confirma a atualização e a sessão é renovada com o novo `session_version`.
+4. Em caso de sucesso, a sessão é renovada com o novo `session_version`.
 
 ---
 
@@ -96,7 +99,7 @@ flowchart LR
     Fetch --> KPIs["Renderiza Cards de KPI e Barra de Consumo"]
     Fetch --> TabRes["Renderiza Tabela (Visão Resumida)"]
 
-    TabRes -- "Clique no nome do mês" --> Drill["Aplica intervalo do mês + alterna para Visão Detalhada"]
+    TabRes -- "Clique no nome do mês" --> Drill["Salva scroll + aplica mês + Visão Detalhada"]
     TabRes -- "Botão Visão Detalhada" --> TabDet["GET /api/despesas -> Tabela Analítica"]
     TabDet -- "Busca textual / Ordenação" --> LocalSort["Filtro e ordenação instantâneos client-side"]
     KPIs -- "Abrir Gaveta Filtros" --> Adv["Setor Responsável, Setor Destino, Fornecedor, Categoria"]
@@ -104,65 +107,58 @@ flowchart LR
 ```
 
 **Comportamentos esperados:**
-- **Atalhos de data:** `Este Mês` (padrão), `Mês Anterior`, `Este Ano`, `Ano Anterior` e `Todo o Período`, além de seleção livre *De* / *Até*.
-- **Gaveta retrátil de filtros:** exibe um badge numérico (`1`, `2`, `3`, `4`) indicando quantos filtros avançados estão ativos; botão **Limpar Filtros** restaura o estado padrão em 1 clique.
-- **KPIs dinâmicos:** na Visão Detalhada, exibe o card **Categoria Mais Custosa** com o valor total da rubrica líder no recorte atual.
+- **Atalhos de data:** `Este Mês` (padrão), `Mês Anterior`, `Este Ano`, `Ano Anterior` e `Todo o Período`, além de seleção livre *Data inicial* / *Data final* (rótulos acima dos campos e seleção indicada além da cor).
+- **Gaveta retrátil de filtros:** exibe badge numérico (`1` a `4`) e botão **Limpar Filtros**.
+- **Estados vazios informativos:** explicam o motivo (filtros ativos, período sem lançamentos ou base vazia) e oferecem ações diretas (`Limpar filtros`, `Ver todo o período`, `+ Nova Despesa`).
+- **Preservação de contexto:** alternar entre Visão Resumida e Detalhada restaura a posição de rolagem anterior de cada visão.
 - **Status visual em 3 faixas:**
-  - 🟢 `< 80%` → *Dentro do orçamento*
-  - 🟡 `80% – 99,99%` → *Perto do orçamento*
-  - 🔴 `≥ 100%` (ou gasto com orçamento `R$ 0,00`) → *Acima do orçamento*
+  - **Dentro do orçamento** (`< 80%`)
+  - **Perto do orçamento** (`80% – 99,99%`)
+  - **Acima do orçamento** (`>= 100%` ou gasto com orçamento `R$ 0,00`)
 
 ---
 
 ## 5. Jornada 4 — Ciclo de Vida de uma Despesa
 
 1. **Criar (`despesas_criar`):**
-   - Usuário clica em **`+ Nova Despesa`** no header ou no Menu do Sistema.
-   - Modal abre com campos vazios e **Data da Compra** preenchida com o dia atual.
+   - Usuário clica em **`+ Nova Despesa`** no cabeçalho da tabela ou no Menu do Sistema.
+   - Modal abre com campos vazios, **Data da Compra** preenchida com o dia atual e validação inline em cada campo obrigatório.
    - O dropdown de **Setor Responsável** exibe apenas setores com `realiza_compras = true`.
-   - Campos obrigatórios: *Descrição*, *Valor (`> 0`)*, *Data*, *Setor Responsável*, *Categoria (Rubrica)*. Opcionais: *Setor de Destino*, *Fornecedor*, *Destino/Finalidade* (até 500 caracteres).
-   - Ao salvar (`POST /api/despesas`), o backend valida tudo, vincula o `orcamento_mensal_id`, grava no banco (disparando a trigger `trg_despesas_auditoria`) e o dashboard recarrega automaticamente.
+   - Ao salvar (`POST /api/despesas`), o backend valida, grava no banco (disparando `trg_despesas_auditoria`) e atualiza o dashboard.
 2. **Editar (`despesas_editar`):**
-   - Na Visão Detalhada, usuário clica no ícone **Editar** da linha.
-   - Modal abre pré-preenchido; ao confirmar envia `PUT /api/despesas/<id>`.
+   - Na Visão Detalhada, usuário clica no ícone **Editar** da linha (separado visualmente do botão **Excluir**).
+   - Modal abre pré-preenchido; ao confirmar (`PUT /api/despesas/<id>`), o dashboard recarrega silenciosamente preservando a posição de rolagem, a busca ativa e destacando brevemente a linha editada.
 3. **Excluir (`despesas_excluir`):**
-   - Usuário clica no ícone **Excluir** → SweetAlert2 solicita confirmação → `DELETE /api/despesas/<id>`.
+   - Usuário clica no ícone **Excluir** -> SweetAlert2 solicita confirmação (`Cancelar` à esquerda, `Sim, excluir` à direita) -> `DELETE /api/despesas/<id>` com preservação da posição na lista.
 4. **Limpar Todas (`admin` exclusivo):**
-   - Acessível no Menu do Sistema → exige **dupla confirmação** via SweetAlert2 → `DELETE /api/despesas/limpar-todas`.
+   - Isolado na seção **Zona de Perigo** do Menu do Sistema -> exige confirmação preventiva -> `DELETE /api/despesas/limpar-todas`.
 
 ---
 
-## 6. Jornada 5 — Planejamento de Orçamento por Setor
+## 6. Jornada 5 — Planejamento de Orçamento por Setor (3 Etapas)
 
 ```mermaid
 flowchart TD
-    Open["Menu do Sistema -> Orçamento por Setor"] --> TabChoice{"Aba Selecionada"}
-    TabChoice -- "Lançamento (Grade 12 Meses)" --> Select["Seleciona Setor e Ano"]
-    Select --> AutoLoad["Carregamento automático (GET /api/orcamentos-setor)"]
-    AutoLoad --> EditMode{"Checkbox 'Aplicar para todos os meses'?"}
+    Open["Menu do Sistema -> Orçamento por Setor (Etapa 1)"] --> Select["Seleciona Setor e Ano (libera botão Carregar)"]
+    Select --> Load["GET /api/orcamentos-setor -> Grade 12 Meses (Etapa 2)"]
+    Load --> EditMode{"Checkbox 'Aplicar para todos os meses'?"}
     EditMode -- "Desmarcado" --> SingleSave["Digita valor -> blur ou Enter -> POST /api/orcamentos-setor (1 mês)"]
     EditMode -- "Marcado" --> BatchSave["Replica nos 12 campos em tempo real -> POST atômico (aplicar_todos: true)"]
-    SingleSave --> Sync["Atualiza Dashboard e KPIs"]
-    BatchSave --> Sync
-
-    TabChoice -- "Resumo Comparativo Anual" --> LoadSummary["GET /api/orcamentos-setor/resumo?ano=YYYY"]
-    LoadSummary --> Cards["Exibe Orçado, Gasto, Saldo e Status por Setor"]
-    Cards --> ExportSetor["Exportar Resumo em PDF ou CSV"]
+    SingleSave --> Summary["Aba Resumo por Setor (Etapa 3) -> PDF / CSV / PNG"]
+    BatchSave --> Summary
 ```
 
-- Somente usuários com `orcamentos_editar` (ou `admin`) podem alterar valores; usuários sem a permissão visualizam os dados em modo somente leitura.
+- Enquanto nenhum setor estiver selecionado, o botão **Carregar** permanece desativado com dica explicativa logo abaixo.
+- Somente usuários com `orcamentos_editar` (ou `admin`) podem alterar valores; demais usuários visualizam em modo somente leitura.
 
 ---
 
 ## 7. Jornada 6 — Gestão de Cadastros Auxiliares
 
 Acessíveis via **Menu do Sistema** (*Setores*, *Fornecedores*, *Categorias*):
-1. Usuário visualiza a listagem com busca instantânea, quantidade de despesas vinculadas e valor total acumulado.
-2. Usuários com permissão (`setores_gerenciar`, `fornecedores_gerenciar` ou `categorias_gerenciar`) podem:
-   - **Criar** novo registro (para Setores, define também a flag `Realiza Compras`).
-   - **Editar** nome, descrição (e `realiza_compras` em Setores).
-   - **Excluir** registro com confirmação SweetAlert2.
-3. **Trava de integridade:** se a entidade possuir despesas ou orçamentos vinculados, o backend bloqueia a exclusão (HTTP `400`) e exibe mensagem explicando o vínculo existente.
+1. Usuário visualiza a listagem com busca rotulada, quantidade de despesas vinculadas e valor total acumulado.
+2. Usuários com permissão (`setores_gerenciar`, `fornecedores_gerenciar` ou `categorias_gerenciar`) podem criar, editar e excluir registros com validação inline e preservação do scroll interno e termo buscado.
+3. **Botões bloqueados explicativos:** entidades com despesas vinculadas exibem o botão excluir visualmente bloqueado (`aria-disabled="true"`) com explicação do motivo e de como liberar a exclusão.
 
 ---
 
@@ -172,19 +168,26 @@ Requer permissão `relatorios_exportar` (para PDF e CSV no servidor):
 
 | Formato | Origem | Comportamento |
 |---|---|---|
-| **PDF** | `GET /api/exportar-pdf` ou `/api/orcamentos-setor/resumo/exportar-pdf` | Respeita exatamente os filtros ativos e a visão atual; gera PDF em ReportLab (Google Sans), salva cópia com timestamp em `Exportações/` e inicia download no navegador. |
+| **PDF** | `GET /api/exportar-pdf` ou `/api/orcamentos-setor/resumo/exportar-pdf` | Respeita exatamente os filtros ativos e a visão atual; gera PDF em ReportLab (Google Sans), salva cópia com timestamp em `Exportações/` e inicia download. |
 | **CSV** | `GET /api/exportar-csv` ou `/api/orcamentos-setor/resumo/exportar-csv` | Exporta UTF-8 com BOM (`utf-8-sig`), separador `;`, valores formatados em pt-BR e células sanitizadas contra *CSV Formula Injection*. |
 | **PNG** | Client-side (`html2canvas`) | SweetAlert2 pergunta o escopo da captura (*Dashboard completo*, *Apenas KPIs* ou *Apenas Tabela*) e baixa a imagem PNG diretamente no navegador. |
 
 ---
 
-## 9. Jornada 8 — Gestão de Usuários e Permissões (Painel Admin)
+## 9. Jornada 8 — Gestão de Usuários e Identidade da Empresa (Painel Admin)
 
-Exclusiva para usuários com `tipo = 'admin'`:
-1. Abre **Gestão de Usuários** no Menu do Sistema (`GET /api/usuarios`).
-2. Filtra operadores em tempo real por login, nome completo ou e-mail.
-3. Pode **Criar** usuário (com `email` único obrigatório e senha inicial `>= 8` chars), **Editar** dados/perfil/status (`ativo`), **Configurar as 8 permissões granulares** individualmente, **Disparar Magic Link de redefinição por e-mail** em 1 clique, **Definir senha manualmente** ou **Excluir** usuário.
-4. **Travas de proteção:** o sistema bloqueia auto-exclusão, auto-bloqueio e qualquer operação que deixe o sistema sem pelo menos **1 administrador ativo**.
+Exclusivas para usuários com `tipo = 'admin'`:
+
+### 9.1 Gestão de Usuários
+1. Abre **Usuários** no Menu do Sistema (`GET /api/usuarios`).
+2. Filtra operadores em tempo real por login, nome completo ou e-mail, preservando rolagem e busca após alterações.
+3. Pode **Criar**, **Editar**, **Configurar as 8 permissões granulares**, **Disparar Magic Link** em 1 clique, **Definir senha manualmente** ou **Excluir** usuário (com explicação acessível nos botões bloqueados para própria conta ou perfil admin).
+
+### 9.2 Identidade da Empresa
+1. Abre **Identidade da Empresa** no Menu do Sistema (`GET /api/configuracao-empresa`).
+2. Edita o **Nome da Empresa** (com contador `0/80`) e escolhe entre **10 ícones predefinidos** ou **upload de logo** (PNG/JPG/WebP redimensionado automaticamente), visualizando o resultado ao vivo no banner de pré-visualização.
+3. O botão **Salvar Identidade** permanece desativado com dica clara até que haja alteração válida; ao salvar (`PUT /api/configuracao-empresa`), o cabeçalho atualiza imediatamente sem recarregar a página e a tela de login passa a refletir a nova identidade.
+4. O botão **Restaurar padrão** fica isolado à esquerda no rodapé e exige confirmação antes de chamar `DELETE /api/configuracao-empresa`.
 
 ---
 

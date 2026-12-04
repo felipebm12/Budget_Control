@@ -1,7 +1,7 @@
 # Product Requirements Document (PRD) — BudgetControl SaaS
 
 > **Produto:** BudgetControl SaaS  
-> **Versão de referência:** v1.53  
+> **Versão de referência:** v1.54  
 > **Idioma do produto:** Português (pt-BR)  
 > **Público deste documento:** Produto, Engenharia, Design e Agentes de IA
 
@@ -95,7 +95,12 @@ Equipes financeiras, administrativas e de compras frequentemente controlam orça
   - `orcamentos_editar`, `relatorios_exportar`
 - **Travas de segurança:** impede auto-exclusão, auto-bloqueio e desativação/remoção do último administrador ativo.
 
-### 4.8 Utilitários CLI
+### 4.8 Identidade Visual da Empresa (`@admin_required`)
+- Modal **Identidade da Empresa** acessível no menu *Administração* (`/api/configuracao-empresa`).
+- Permite configurar o **nome da empresa** (2 a 80 caracteres) e o **ícone/logo** (10 ícones predefinidos ou upload de imagem PNG/JPG/WebP redimensionada para `128x128 px`), com pré-visualização ao vivo e botão separado **Restaurar padrão**.
+- O nome, a logo e a legenda *"Gestão empresarial de despesas"* são aplicados automaticamente no cabeçalho principal, na tela de login e na tela de recuperação de senha.
+
+### 4.9 Utilitários CLI
 - `main.py`: geração de relatórios PDF via linha de comando (`--ano`, `--saida`).
 - `reset_senha.py`: redefinição emergencial de senha via terminal sem exibir caracteres digitados.
 
@@ -106,8 +111,8 @@ Equipes financeiras, administrativas e de compras frequentemente controlam orça
 1. **Classificação de Status Orçamentário (`calcular_status_orcamento`):**
    - **Dentro do orçamento:** consumo `< 80%` (e orçamento `> 0`).
    - **Perto do orçamento:** consumo entre `80%` e `99,99%`.
-   - **Acima do orçamento:** consumo `≥ 100%` ou quando há gasto (`> 0`) em um período sem orçamento definido (`≤ 0`).
-2. **Validação Monetária:** despesas exigem valor finito estritamente positivo (`> 0` até `999.999.999,99`); orçamentos permitem valor `≥ 0` até o mesmo teto, arredondados em 2 casas decimais.
+   - **Acima do orçamento:** consumo `>= 100%` ou quando há gasto (`> 0`) em um período sem orçamento definido (`<= 0`).
+2. **Validação Monetária:** despesas exigem valor finito estritamente positivo (`> 0` até `999.999.999,99`); orçamentos permitem valor `>= 0` até o mesmo teto, arredondados em 2 casas decimais.
 3. **Classificação Obrigatória:** toda despesa exige obrigatoriamente `rubrica_id` (categoria) e `setor_id` (setor responsável).
 4. **Destino / Finalidade:** limite máximo de 500 caracteres.
 5. **Unicidade:** não podem existir dois orçamentos para a mesma combinação `(setor_id, ano, mes)` nem dois usuários com mesmo `username` ou `email` (case-insensitive).
@@ -117,20 +122,21 @@ Equipes financeiras, administrativas e de compras frequentemente controlam orça
 
 ## 6. Escopo: MVP vs. Pós-MVP
 
-### 6.1 MVP (Entregue — Núcleo Operacional v1.x)
-- [x] Autenticação segura (`Flask-Login` + `bcrypt`), troca de senha e recuperação por Magic Link (SMTP).
+### 6.1 MVP (Entregue — Núcleo Operacional v1.54)
+- [x] Autenticação segura (`Flask-Login` + `bcrypt`), troca de senha e recuperação por Magic Link (SMTP) com indicador de progresso em 3 etapas.
 - [x] Controle de acesso por perfil (`admin`/`usuario`) e 8 permissões granulares.
-- [x] Dashboard web responsivo com Visão Resumida, Visão Detalhada, KPIs e alertas percentuais.
+- [x] Personalização de **Identidade da Empresa** (nome e ícone/logo sincronizados no cabeçalho e telas de autenticação).
+- [x] Dashboard web responsivo com paleta `#d9642b`, 10 padrões de UI/UX aplicados, Visão Resumida, Visão Detalhada, KPIs e alertas percentuais.
 - [x] CRUD completo de Despesas (com Setor Responsável e Setor de Destino), Setores (`realiza_compras`), Fornecedores e Categorias.
-- [x] Gestão de Orçamento por Setor (grade de 12 meses, lote e resumo comparativo anual).
-- [x] Filtros dinâmicos por data, gaveta de filtros avançados, busca instantânea e ordenação multicoluna.
+- [x] Gestão de Orçamento por Setor (stepper 3 etapas, grade de 12 meses, lote e resumo comparativo anual).
+- [x] Filtros dinâmicos por data, gaveta de filtros avançados, busca instantânea, preservação de rolagem e ordenação multicoluna.
 - [x] Exportação em PDF, CSV e PNG respeitando filtros ativos.
 - [x] Auditoria de despesas em banco (trigger) e CLI de relatório/reset de senha.
 
 ### 6.2 Pós-MVP (Roadmap Evolutivo)
 - [ ] **Multi-tenancy SaaS:** isolamento lógico por organização/empresa (`tenant_id`) com planos e faturamento.
 - [ ] **Anexos e Comprovantes:** upload de notas fiscais e recibos (Storage S3/Supabase Storage) vinculados a cada despesa.
-- [ ] **Fluxo de Aprovação:** workflow configurável de solicitação → aprovação do gestor → efetivação da despesa.
+- [ ] **Fluxo de Aprovação:** workflow configurável de solicitação -> aprovação do gestor -> efetivação da despesa.
 - [ ] **Notificações Proativas:** alertas automáticos por e-mail/webhook quando um setor atingir 80% ou 100% do teto.
 - [ ] **Visualizações Gráficas:** gráficos interativos de tendência mensal, distribuição por categoria e comparativo anual.
 - [ ] **Interface de Auditoria:** tela administrativa para consulta e filtragem do histórico gravado em `despesas_auditoria`.
@@ -141,9 +147,10 @@ Equipes financeiras, administrativas e de compras frequentemente controlam orça
 
 ## 7. Requisitos Não Funcionais
 
-- **Segurança:** senhas em `bcrypt` (cost 12) com mitigação de *Timing Attack*, proteção CSRF dupla (token de sessão + same-origin), rate limiting em memória contra força bruta/flood, cookies `HttpOnly`, `SameSite=Lax` e `Secure` em produção, revogação imediata via `session_version`, Row Level Security (RLS) ativo em todas as 10 tabelas no Supabase, prevenção contra Open Redirect, XSS e CSV Injection, e cabeçalhos de segurança HTTP (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
-- **Desempenho:** pool de conexões PostgreSQL (`ThreadedConnectionPool`) fork-safe com pré-aquecimento assíncrono na tela de login, cache de `user_loader` configurável via `USER_CACHE_TTL` (padrão `0` para consistência entre workers Gunicorn) e índices compostos em `despesas`.
-- **Responsividade:** layout adaptável para desktop (`max-width: 1360px`), tablet (`≤ 768px`) e smartphones (`≤ 480px`).
+- **Segurança:** senhas em `bcrypt` (cost 12) com mitigação de *Timing Attack*, proteção CSRF dupla (token de sessão + same-origin), rate limiting em memória contra força bruta/flood, cookies `HttpOnly`, `SameSite=Lax` e `Secure` em produção, revogação imediata via `session_version`, Row Level Security (RLS) ativo em todas as 11 tabelas no Supabase, prevenção contra Open Redirect, XSS e CSV Injection, e cabeçalhos de segurança HTTP (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
+- **Desempenho:** pool de conexões PostgreSQL (`ThreadedConnectionPool`) fork-safe com pré-aquecimento assíncrono na tela de login, cache de `user_loader` configurável via `USER_CACHE_TTL` (padrão `0`), cache em memória para `configuracoes_empresa` e índices compostos em `despesas`.
+- **Usabilidade e Acessibilidade:** aderência aos 10 padrões de UI/UX descritos no `DESIGN-SYSTEM.md` (validação inline, rótulos acima de campos, preservação de scroll, estados vazios informativos, explicação de botões desativados e medida de leitura `65ch`).
+- **Responsividade:** layout adaptável para desktop (`max-width: 1360px`), tablet (`<= 768px`) e smartphones (`<= 480px`).
 - **Disponibilidade / Operação:** compatível com deploy WSGI via Gunicorn (ex.: Render) conectado a PostgreSQL gerenciado (Supabase) com `sslmode="require"` e health-check transparente de conexões ociosas.
 
 ---

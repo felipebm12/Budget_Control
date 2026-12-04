@@ -1,20 +1,20 @@
 # Plano de Implementação (Implementation Plan) — BudgetControl SaaS
 
 > **Produto:** BudgetControl SaaS  
-> **Baseline atual:** v1.53 (Núcleo Operacional + Hardening de Segurança entregues)  
+> **Baseline atual:** v1.54 (Núcleo Operacional + Hardening de Segurança + 10 Diretrizes de UI/UX + Identidade da Empresa)  
 > **Referências:** [`Product Requirements.md`](./Product%20Requirements.md) | [`TRD.md`](./TRD.md) | [`DATABASE-SCHEMA.md`](./DATABASE-SCHEMA.md)
 
 ---
 
-## 1. Estado Atual (Fase 0 — Entregue em v1.53)
+## 1. Estado Atual (Fase 0 — Entregue em v1.54)
 
 O núcleo operacional do BudgetControl SaaS já está implementado e pronto para uso corporativo em single-tenant:
 
-- [x] **Autenticação e Segurança:** `Flask-Login`, `bcrypt` (cost 12), proteção anti-timing attack, recuperação de senha via Magic Link (SHA-256, uso único, SMTP assíncrono), `session_version` para revogação imediata, CSRF duplo (token + same-origin), rate limiting em memória, CSP/HSTS e RLS habilitado nas 10 tabelas no Supabase.
-- [x] **Governança (RBAC):** perfis `admin` e `usuario` + 8 permissões granulares em `jsonb` + painel de gestão de usuários com travas do último administrador.
+- [x] **Autenticação e Segurança:** `Flask-Login`, `bcrypt` (cost 12), proteção anti-timing attack, recuperação de senha via Magic Link (SHA-256, uso único, SMTP assíncrono), `session_version` para revogação imediata, CSRF duplo (token + same-origin), rate limiting em memória, CSP/HSTS e RLS habilitado nas 11 tabelas no Supabase.
+- [x] **Governança (RBAC) e Identidade da Empresa:** perfis `admin` e `usuario` + 8 permissões granulares em `jsonb` + painel de gestão de usuários com travas do último administrador + personalização de nome e logo/ícone da empresa (`configuracoes_empresa`) sincronizada no cabeçalho, login e recuperação de senha.
 - [x] **Core Financeiro:** CRUD completo de despesas (com *Setor Responsável* e *Setor de Destino*), setores (`realiza_compras`), fornecedores, categorias (rubricas) e orçamentos por setor (grade 12 meses, auto-save, lote atômico e resumo comparativo anual).
-- [x] **Dashboard & Exportações:** visões Resumida e Detalhada, KPIs dinâmicos, alertas em 3 faixas (`< 80%`, `80–99%`, `≥ 100%`), filtros por data/presets, gaveta retrátil, busca instantânea, ordenação multicoluna e exportações em PDF (ReportLab), CSV (anti-injection) e PNG (`html2canvas`).
-- [x] **Utilitários & Documentação:** CLIs `main.py` e `reset_senha.py`, auditoria automática por trigger em `despesas_auditoria` e documentação base.
+- [x] **Dashboard, UI/UX & Exportações:** paleta `#d9642b` com neutros quentes, 10 padrões de UI/UX implementados (validação inline, rótulos acima de todos os campos/buscas, preservação de scroll e busca, steppers de 3 etapas, seleção óbvia além da cor, separação de ações destrutivas, estados vazios informativos, explicação de botões desativados e limite `65ch`), visões Resumida e Detalhada, KPIs dinâmicos e exportações em PDF, CSV e PNG.
+- [x] **Utilitários & Documentação:** CLIs `main.py` e `reset_senha.py`, auditoria automática por trigger em `despesas_auditoria` e documentação consolidada em `markdowns/`.
 
 ---
 
@@ -24,7 +24,7 @@ As fases abaixo estão ordenadas por **redução de risco técnico** primeiro, s
 
 ```mermaid
 flowchart LR
-    F0["Fase 0: Core v1.53 (Concluído)"] --> F1["Fase 1: Testes Automatizados & CI/CD"]
+    F0["Fase 0: Core v1.54 (Concluído)"] --> F1["Fase 1: Testes Automatizados & CI/CD"]
     F1 --> F2["Fase 2: Tela de Auditoria & Retenção"]
     F2 --> F3["Fase 3: Gráficos & Importação em Lote"]
     F3 --> F4["Fase 4: Anexos/NF & Alertas Proativos"]
@@ -42,7 +42,7 @@ flowchart LR
   - Pipeline GitHub Actions executando `py_compile`, `pytest` e checagem de segredos em cada PR/push.
   - Ambiente de testes com banco PostgreSQL efêmero (service container no CI) executando os scripts de `DB scripts/` do zero.
 - **Arquivos impactados:** `tests/` *(novo)*, `.github/workflows/ci.yml` *(novo)*, `python sections/requirements-dev.txt` *(novo)*.
-- **Critério de Pronto (DoD):** CI verde em `main` com cobertura das regras críticas de segurança e negócio sem alterar o comportamento da v1.53.
+- **Critério de Pronto (DoD):** CI verde em `main` com cobertura das regras críticas de segurança e negócio sem alterar o comportamento da v1.54.
 
 ---
 

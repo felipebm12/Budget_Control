@@ -1,9 +1,9 @@
 # Esquema do Banco de Dados e Regras de Acesso — BudgetControl SaaS
 
 > **SGBD:** PostgreSQL (Supabase)  
-> **Versão de referência:** v1.53  
-> **Scripts oficiais:** [`DB scripts/migrationwithupdates.sql`](./DB%20scripts/migrationwithupdates.sql) | [`DB scripts/add_usuarios.sql`](./DB%20scripts/add_usuarios.sql) | [`DB scripts/security_hardening_rls.sql`](./DB%20scripts/security_hardening_rls.sql)  
-> **Camada de acesso:** [`python sections/database.py`](./python%20sections/database.py)
+> **Versão de referência:** v1.54  
+> **Scripts oficiais:** [`DB scripts/migrationwithupdates.sql`](../DB%20scripts/migrationwithupdates.sql) | [`DB scripts/add_usuarios.sql`](../DB%20scripts/add_usuarios.sql) | [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql)  
+> **Camada de acesso:** [`python sections/database.py`](../python%20sections/database.py)
 
 ---
 
@@ -109,11 +109,20 @@ erDiagram
         varchar ip_solicitante
         timestamptz criado_em
     }
+
+    configuracoes_empresa {
+        integer id PK
+        varchar nome_empresa
+        varchar icone_tipo
+        varchar icone_preset
+        text icone_imagem
+        timestamptz atualizado_em
+    }
 ```
 
 ---
 
-## 2. Dicionário de Tabelas (10 Tabelas em `public`)
+## 2. Dicionário de Tabelas (11 Tabelas em `public`)
 
 ### 2.1 `despesas`
 Armazena todos os lançamentos financeiros operacionais.
@@ -159,8 +168,7 @@ Trilha de auditoria populada automaticamente por trigger em `despesas`.
 **Índice:** `idx_despesas_auditoria_despesa (despesa_id)`.  
 **Trigger:** `trg_despesas_auditoria` (`AFTER INSERT OR UPDATE OR DELETE ON despesas`) executa `fn_auditar_despesa()`.
 
-> [!NOTE]
-> Como `despesas_auditoria.despesa_id` utiliza `ON DELETE CASCADE`, a exclusão de uma despesa remove em cascata os registros vinculados em `despesas_auditoria`. Para retenção imutável pós-exclusão em futuras versões, recomenda-se remover a FK `CASCADE` na Fase de Auditoria do [`IMPLEMENTATION-PLAN.md`](./IMPLEMENTATION-PLAN.md).
+> **Nota:** Como `despesas_auditoria.despesa_id` utiliza `ON DELETE CASCADE`, a exclusão de uma despesa remove em cascata os registros vinculados em `despesas_auditoria`. Para retenção imutável pós-exclusão em futuras versões, recomenda-se remover a FK `CASCADE` na Fase de Auditoria do [`IMPLEMENTATION-PLAN.md`](./IMPLEMENTATION-PLAN.md).
 
 ---
 
@@ -257,17 +265,31 @@ Tokens temporários de uso único para recuperação de senha (*Magic Link*).
 
 ---
 
+### 2.10 `configuracoes_empresa`
+Tabela singleton (`id = 1`) criada de forma idempotente por `_garantir_tabela_config_empresa()` em `database.py` para armazenar a identidade visual da empresa.
+
+| Coluna | Tipo | Nulo | Restrições / Observações |
+|---|---|---|---|
+| `id` | `integer` | Não | `PK`, `DEFAULT 1`, `CHECK (id = 1)` |
+| `nome_empresa` | `varchar(100)` | Não | `DEFAULT 'Controle Corporativo de Despesas'` (API valida 2 a 80 caracteres) |
+| `icone_tipo` | `varchar(20)` | Não | `DEFAULT 'preset'` (`'preset'` ou `'upload'`) |
+| `icone_preset` | `varchar(32)` | Não | `DEFAULT 'cifrao'` (validado contra lista branca de 10 ícones) |
+| `icone_imagem` | `text` | Sim | Data URL (`data:image/(png|jpeg|webp);base64,...`, até 220.000 chars) |
+| `atualizado_em` | `timestamptz` | Não | `DEFAULT now()` |
+
+---
+
 ## 3. Regras de Acesso (Modelo de Defesa em Profundidade)
 
 O controle de acesso do BudgetControl opera em **duas camadas complementares**:
 
 ### 3.1 Camada 1 — Banco de Dados (Row Level Security / Supabase)
-Definida em [`DB scripts/security_hardening_rls.sql`](./DB%20scripts/security_hardening_rls.sql) (100% idempotente):
+Definida em [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql) e nas rotinas idempotentes de `database.py`:
 
-- **RLS habilitado (`ENABLE ROW LEVEL SECURITY`) em todas as 10 tabelas** do schema `public`:
-  `usuarios`, `tokens_recuperacao_senha`, `despesas`, `despesas_auditoria`, `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`, `orcamentos_anuais`, `orcamentos_mensais`.
-- **Negação por padrão (Deny-All) na API pública do Supabase:** nenhuma política `CREATE POLICY` é concedida às roles `anon` ou `authenticated` do PostgREST. Qualquer tentativa de leitura ou escrita usando a `anon key` do Supabase é bloqueada pelo PostgreSQL.
-- **Acesso exclusivo pelo backend Flask:** o servidor conecta via `psycopg2` sobre TLS (`sslmode="require"`) usando credenciais server-side (`DB_USER` / `DB_PASSWORD` com role privilegiada `postgres` / `bypassrls`), mantidas apenas em `.env` / variáveis do provedor de hospedagem.
+- **RLS habilitado (`ENABLE ROW LEVEL SECURITY`) em todas as 11 tabelas** do schema `public`:
+  `usuarios`, `tokens_recuperacao_senha`, `despesas`, `despesas_auditoria`, `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`, `orcamentos_anuais`, `orcamentos_mensais`, `configuracoes_empresa`.
+- **Negação por padrão (Deny-All) na API pública do Supabase:** nenhuma política `CREATE POLICY` é concedida às roles `anon` ou `authenticated` do PostgREST.
+- **Acesso exclusivo pelo backend Flask:** o servidor conecta via `psycopg2` sobre TLS (`sslmode="require"`) usando credenciais server-side mantidas apenas em `.env` / variáveis do provedor de hospedagem.
 
 ### 3.2 Camada 2 — Aplicação (RBAC + Permissões Granulares)
 
@@ -292,15 +314,16 @@ Perfis existentes em `usuarios.tipo`:
 
 | Tabela | `anon` (PostgREST) | `usuario` (autenticado) | `admin` |
 |---|---|---|---|
-| `despesas` | ❌ Bloqueado (RLS) | `SELECT` sempre; `INSERT`/`UPDATE`/`DELETE` conforme `despesas_*` | ✅ Total (inclui `limpar-todas`) |
-| `despesas_auditoria` | ❌ Bloqueado (RLS) | ⚙️ Apenas via trigger (sem rota direta) | ⚙️ Apenas via trigger (sem rota direta) |
-| `setores` | ❌ Bloqueado (RLS) | `SELECT` sempre; escrita se `setores_gerenciar` | ✅ Total |
-| `fornecedores` | ❌ Bloqueado (RLS) | `SELECT` sempre; escrita se `fornecedores_gerenciar` | ✅ Total |
-| `rubricas` | ❌ Bloqueado (RLS) | `SELECT` sempre; escrita se `categorias_gerenciar` | ✅ Total |
-| `orcamentos_setores` | ❌ Bloqueado (RLS) | `SELECT` sempre; escrita se `orcamentos_editar` | ✅ Total |
-| `orcamentos_anuais` / `mensais` | ❌ Bloqueado (RLS) | ⚙️ Leitura/vínculo interno via backend | ⚙️ Leitura/vínculo interno via backend |
-| `usuarios` | ❌ Bloqueado (RLS) | Somente troca da própria senha (`/api/trocar-senha`) | ✅ CRUD completo (com travas do último admin) |
-| `tokens_recuperacao_senha` | ❌ Bloqueado (RLS) | Apenas fluxo público de reset (`/esqueci-senha`, `/redefinir-senha/<token>`) | ✅ Disparo de Magic Link para terceiros |
+| `despesas` | Bloqueado (RLS) | `SELECT` sempre; `INSERT`/`UPDATE`/`DELETE` conforme `despesas_*` | Total (inclui `limpar-todas`) |
+| `despesas_auditoria` | Bloqueado (RLS) | Apenas via trigger (sem rota direta) | Apenas via trigger (sem rota direta) |
+| `setores` | Bloqueado (RLS) | `SELECT` sempre; escrita se `setores_gerenciar` | Total |
+| `fornecedores` | Bloqueado (RLS) | `SELECT` sempre; escrita se `fornecedores_gerenciar` | Total |
+| `rubricas` | Bloqueado (RLS) | `SELECT` sempre; escrita se `categorias_gerenciar` | Total |
+| `orcamentos_setores` | Bloqueado (RLS) | `SELECT` sempre; escrita se `orcamentos_editar` | Total |
+| `orcamentos_anuais` / `mensais` | Bloqueado (RLS) | Leitura/vínculo interno via backend | Leitura/vínculo interno via backend |
+| `usuarios` | Bloqueado (RLS) | Somente troca da própria senha (`/api/trocar-senha`) | CRUD completo (com travas do último admin) |
+| `tokens_recuperacao_senha` | Bloqueado (RLS) | Apenas fluxo público de reset (`/esqueci-senha`, `/redefinir-senha/<token>`) | Disparo de Magic Link para terceiros |
+| `configuracoes_empresa` | Bloqueado (RLS) | Leitura (via templates e `GET /api/configuracao-empresa`) | Leitura, edição (`PUT`) e restauração (`DELETE`) |
 
 ### 3.3 Travas de Integridade e Governança
 1. **Último Administrador:** proibido excluir, desativar (`ativo = false`) ou rebaixar (`tipo = 'usuario'`) o último administrador ativo.
