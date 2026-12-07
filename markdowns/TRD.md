@@ -170,20 +170,23 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
 | `/api/usuarios/<id>/enviar-link-reset` | `5` reqs | `300s` | `429` |
 | Endpoints de exportação PDF/CSV | `15` reqs | `60s` | `429` |
 
-### 5.4 Cabeçalhos HTTP de Segurança (`after_request`)
+### 5.4 Cabeçalhos HTTP de Segurança, HTTPS e CORS (`before_request` / `after_request`)
+- **HTTPS Obrigatório:** `FORCE_HTTPS=1` (padrão em produção) redireciona `http://` para `https://` (`301`) respeitando `ProxyFix`.
+- **CORS Estrito:** `Origin` em `/api/*` é validado em todos os métodos HTTP contra mesma origem ou whitelist explícita `ALLOWED_ORIGINS` (bloqueio `403` para origens não autorizadas).
 - `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`
 - `Strict-Transport-Security`: `max-age=31536000; includeSubDomains` (ativo em produção sobre HTTPS)
-- `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: DENY`
-- `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
+- `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none`
 - `Cache-Control`: `public, max-age=604800, immutable` para `/static/`, `/fonts/`, `/favicon.ico`; `no-store, no-cache, must-revalidate, max-age=0` + `Vary: Cookie` para `/api/` e páginas autenticadas/auth.
 
-### 5.5 Sanitização e Proteção contra Injeção
+### 5.5 Sanitização, Upload Seguro e Monitoramento
 - **SQL Injection:** 100% de queries parametrizadas com `%s` (`psycopg2`).
 - **CSV Formula Injection:** `_sanitizar_celula_csv` prefixa com `'` valores iniciados por `=`, `+`, `-`, `@`, `\t`, `\r`.
-- **XSS / XML Injection:** `html.escape` em e-mails HTML e `_esc` em parágrafos ReportLab.
+- **XSS / XML Injection:** `html.escape` em e-mails HTML, escape automático Jinja2, `escapeHtml`/`escapeJsAttr` no JS e `_esc` em parágrafos ReportLab.
 - **Open Redirect:** `_url_redirecionamento_segura` bloqueia `next` com `scheme`, `netloc` ou prefixo `//`.
+- **Upload de Logo (Magic Bytes):** `_validar_imagem_logo_data_url` decodifica Base64 estrito, limita a `160 KB` reais e valida assinaturas binárias reais de PNG, JPEG e WebP.
+- **Log de Segurança e Alertas:** `Logs/security.log` (`RotatingFileHandler`) registra falhas de login, bloqueios de rate limit, violações CSRF/CORS e acessos `403`, com alerta assíncrono opcional via `SECURITY_ALERT_EMAIL`.
+- **Tratamento Global de Erros:** handlers `400`, `403`, `404`, `405`, `413` e `500` retornam mensagens seguras sem stack traces.
 
 ---
 
@@ -193,7 +196,7 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
 2. **Keepalives TCP:** `keepalives=1`, `keepalives_idle=20`, `keepalives_interval=10`, `keepalives_count=3`.
 3. **Health-Check Transparente:** conexões ociosas por `>= 15s` executam `SELECT 1;` antes de uso; conexões mortas são fechadas e repostas sem erro para o cliente.
 4. **Pré-aquecimento Assíncrono:** `preaquecer_pool_async()` aquece o handshake TCP/TLS ao carregar `/login`.
-5. **Envio SMTP Não-Bloqueante:** `ThreadPoolExecutor(max_workers=2)` evita travamento de workers HTTP durante envio de e-mails de recuperação.
+5. **Envio SMTP Não-Bloqueante:** `ThreadPoolExecutor(max_workers=2)` evita travamento de workers HTTP durante envio de e-mails de recuperação e alertas de segurança.
 6. **Evolução Idempotente:** `_garantir_coluna_setor_destino`, `_garantir_coluna_permissoes` e `_garantir_tabela_config_empresa` protegem ambientes em transição sem exigir downtime manual.
 
 ---
@@ -209,15 +212,16 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
   2. Aplicar `DB scripts/add_usuarios.sql`.
   3. Aplicar `DB scripts/security_hardening_rls.sql`.
   4. Criar/definir senha do administrador inicial via `python "python sections/reset_senha.py" --usuario admin`.
-- **Observabilidade:** logs estruturados no `stdout` via módulo `logging` (`INFO` em produção, `DEBUG` em desenvolvimento) e logs de CLI gravados em `Logs/`.
+- **Observabilidade:** logs estruturados no `stdout` via módulo `logging` (`INFO` em produção, `DEBUG` em desenvolvimento) e logs de segurança rotativos em `Logs/security.log`.
 - **Artefatos gerados em runtime:** PDFs exportados são gravados temporariamente/historicamente em `Exportações/` (ignorado pelo Git).
 
 ---
 
 ## 8. Critérios de Validação Técnica
 
-Antes de qualquer release ou merge em `main`:
+Antes de qualquer release ou merge em `main` (automatizado em `.github/workflows/ci.yml`):
 1. Compilação limpa sem erros de sintaxe: `python -m py_compile "python sections"/*.py`.
-2. Zero imports circulares (respeito estrito ao grafo em [`ARCHITECTURE.md`](./ARCHITECTURE.md)).
-3. Validação de RLS ativo em todas as 11 tabelas no Supabase (`rowsecurity = true`).
-4. Verificação de ausência de segredos ou arquivos `.env` no `git status`.
+2. Suíte automatizada de testes de segurança verde: `python -m unittest discover -s tests -v`.
+3. Zero imports circulares (respeito estrito ao grafo em [`ARCHITECTURE.md`](./ARCHITECTURE.md)).
+4. Validação de RLS ativo em todas as 11 tabelas no Supabase (`rowsecurity = true`).
+5. Verificação de ausência de segredos ou arquivos `.env` no `git status` (usando `.env.example` como modelo).
