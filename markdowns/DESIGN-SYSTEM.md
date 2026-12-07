@@ -134,7 +134,7 @@ Os 10 padrões de usabilidade abaixo fazem parte do contrato visual do produto:
 2. **Toolbar de Filtros (`.toolbar`)**: campos *Data inicial* / *Data final* com rótulos acima, botão **Filtros** (`aria-expanded`), alternador de visão (**Resumida** / **Detalhada**), atalhos de período e gaveta retrátil.
 3. **Cards de KPI (`.cards-grid` / `.card`)**: altura mínima `142px`, ícone contextual, valor tabular e barra de progresso.
 4. **Painel de Tabela (`.painel-tabela`)**: cabeçalho com busca rotulada, ordenação alinhada (`40px`), CTA `+ Nova Despesa` (`40px`), estados vazios informativos (`.empty-state-card`) e ações separadas (`.acoes-tabela`).
-5. **Modais e Diálogos**: Despesa (nova/editar), Setores, Fornecedores, Categorias, Orçamento por Setor (stepper 3 etapas + grade 12 meses + resumo), Usuários, Identidade da Empresa (pré-visualização ao vivo + 10 ícones + upload de logo) e SweetAlert2.
+5. **Modais e Diálogos**: Despesa (nova/editar), Setores, Fornecedores, Categorias, Orçamento por Setor (stepper 3 etapas + grade 12 meses + resumo), Usuários (com cabeçalho fixo no topo e coluna **Ações** fixa à direita via `position: sticky` para acesso direto sem rolagem horizontal), Identidade da Empresa (pré-visualização ao vivo + 10 ícones + upload de logo) e SweetAlert2.
 6. **Telas de Autenticação (`login.html`, `redefinir_senha.html`)**: fundo suave pêssego/creme, card branco com logo/nome da empresa, legenda *"Gestão empresarial de despesas"*, validação inline e stepper na recuperação de senha.
 
 ---

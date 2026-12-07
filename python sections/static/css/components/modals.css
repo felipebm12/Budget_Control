@@ -132,8 +132,42 @@
 .tabela-gestao-scroll {
   max-height: 380px;
   overflow-y: auto;
+  overflow-x: auto;
   border: 1px solid var(--cinza-200);
   border-radius: 8px;
+}
+
+/* ── Coluna Ações fixa na direita no Gerenciamento de Usuários ─── */
+#modal-gerir-usuarios .tabela-gestao-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+#modal-gerir-usuarios .tabela-gestao-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--cinza-50);
+}
+
+#modal-gerir-usuarios .tabela-gestao-scroll thead th:last-child {
+  right: 0;
+  z-index: 4;
+  border-left: 1px solid var(--cinza-200);
+  box-shadow: -6px 0 10px -6px rgba(35, 30, 27, 0.14);
+}
+
+#modal-gerir-usuarios .tabela-gestao-scroll tbody td:last-child:not([colspan]) {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--branco);
+  border-left: 1px solid var(--cinza-200);
+  box-shadow: -6px 0 10px -6px rgba(35, 30, 27, 0.14);
+}
+
+#modal-gerir-usuarios .tabela-gestao-scroll tbody tr:hover td:last-child:not([colspan]) {
+  background: #fdf6f1;
 }
 
 /* ── Erros explicativos inline junto ao campo ──────────────────── */
