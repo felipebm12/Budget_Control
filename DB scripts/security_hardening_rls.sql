@@ -33,8 +33,9 @@ ALTER TABLE IF EXISTS public.rubricas                   ENABLE ROW LEVEL SECURIT
 ALTER TABLE IF EXISTS public.orcamentos_setores         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.orcamentos_anuais          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.orcamentos_mensais         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.configuracoes_empresa      ENABLE ROW LEVEL SECURITY;
 
--- 3. Verificação final: todas as tabelas listadas devem retornar rowsecurity = true
+-- 3. Verificação final: todas as 11 tabelas listadas devem retornar rowsecurity = true
 SELECT
     schemaname,
     tablename,
@@ -51,7 +52,8 @@ WHERE schemaname = 'public'
       'rubricas',
       'orcamentos_setores',
       'orcamentos_anuais',
-      'orcamentos_mensais'
+      'orcamentos_mensais',
+      'configuracoes_empresa'
   )
 ORDER BY tablename;
 

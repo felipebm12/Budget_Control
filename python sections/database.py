@@ -1,3 +1,4 @@
+import base64
 import calendar
 from contextlib import contextmanager
 import hashlib
@@ -2279,6 +2280,37 @@ def obter_configuracao_empresa() -> dict:
         return dict(EMPRESA_CONFIG_PADRAO)
 
 
+def _validar_imagem_logo_data_url(img: str) -> str:
+    """Valida formato data URL, tamanho decodificado e magic bytes reais (PNG, JPEG ou WebP)."""
+    match = _DATA_URL_IMAGEM_RE.match(img)
+    if not match:
+        raise ValueError("Formato de imagem inválido. Envie um arquivo PNG, JPG ou WebP.")
+
+    mime_subtipo = match.group(1).lower()
+    _, _, b64_payload = img.partition(",")
+    try:
+        raw_bytes = base64.b64decode(b64_payload, validate=True)
+    except Exception:
+        raise ValueError("Conteúdo Base64 da imagem inválido ou corrompido.")
+
+    if not raw_bytes or len(raw_bytes) > 160 * 1024:
+        raise ValueError("A imagem selecionada excede o limite de 160 KB permitido.")
+
+    if mime_subtipo == "png":
+        assinatura_ok = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    elif mime_subtipo == "jpeg":
+        assinatura_ok = raw_bytes.startswith(b"\xff\xd8\xff")
+    elif mime_subtipo == "webp":
+        assinatura_ok = len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP"
+    else:
+        assinatura_ok = False
+
+    if not assinatura_ok:
+        raise ValueError("O conteúdo do arquivo não corresponde a uma imagem PNG, JPG ou WebP válida.")
+
+    return img
+
+
 def salvar_configuracao_empresa(
     nome_empresa: str,
     icone_tipo: str = "preset",
@@ -2307,9 +2339,7 @@ def salvar_configuracao_empresa(
             raise ValueError("Selecione uma imagem (PNG, JPG ou WebP) para usar como logo.")
         if len(img) > _MAX_ICONE_IMAGEM_CHARS:
             raise ValueError("A imagem selecionada excede o limite permitido. Use uma imagem menor.")
-        if not _DATA_URL_IMAGEM_RE.match(img):
-            raise ValueError("Formato de imagem inválido. Envie um arquivo PNG, JPG ou WebP.")
-        imagem_final = img
+        imagem_final = _validar_imagem_logo_data_url(img)
 
     _garantir_tabela_config_empresa()
 

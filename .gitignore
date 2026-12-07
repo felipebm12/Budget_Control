@@ -1,8 +1,20 @@
-# ── Credenciais ──────────────────────────────────────────────
+# ── Credenciais, Chaves e Backups ────────────────────────────
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.bak
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
 
 # ── Arquivos gerados ─────────────────────────────────────────
 Exportações/*.pdf
+Exportações/*.csv
 Logs/*.log
 
 # ── Python ───────────────────────────────────────────────────

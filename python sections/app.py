@@ -3,6 +3,7 @@ import hmac
 import html
 import io
 import logging
+from logging.handlers import RotatingFileHandler
 import math
 import os
 import secrets
@@ -32,6 +33,7 @@ PASTA_LOGS = _DIR_PROJETO / "Logs"
 PASTA_LOGS.mkdir(exist_ok=True)
 PASTA_ASSET = _DIR_SCRIPT / "asset"
 PASTA_FONTES = _DIR_SCRIPT / "fonts"
+_EXTENSOES_FONTE_PERMITIDAS = {".ttf", ".otf", ".woff", ".woff2"}
 
 # ── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -40,6 +42,22 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+security_log = logging.getLogger("budgetcontrol.security")
+if not security_log.handlers:
+    try:
+        _sec_handler = RotatingFileHandler(
+            PASTA_LOGS / "security.log",
+            maxBytes=2 * 1024 * 1024,
+            backupCount=5,
+            encoding="utf-8",
+        )
+        _sec_handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)-8s] %(message)s", "%Y-%m-%d %H:%M:%S")
+        )
+        security_log.addHandler(_sec_handler)
+    except Exception as _sec_err:
+        log.warning(f"Não foi possível inicializar arquivo Logs/security.log: {_sec_err}")
 
 app = Flask(__name__)
 if config.TRUSTED_PROXY_COUNT > 0:
@@ -53,7 +71,11 @@ app.secret_key = config.SECRET_KEY
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = config.SESSION_COOKIE_SECURE
+app.config["REMEMBER_COOKIE_HTTPONLY"] = True
+app.config["REMEMBER_COOKIE_SAMESITE"] = "Lax"
+app.config["REMEMBER_COOKIE_SECURE"] = config.SESSION_COOKIE_SECURE
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
+app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800  # 7 dias para arquivos estáticos (/static/css/style.css)
 
 # ── Rate Limiting em Memória (Proteção contra Força Bruta e Flood) ───────────
@@ -65,6 +87,20 @@ _RATE_LIMIT_MAX_KEYS = 5000
 def _obter_ip_cliente() -> str:
     """Retorna o IP do cliente já resolvido com segurança pelo ProxyFix (impede spoof de X-Forwarded-For)."""
     return request.remote_addr or "unknown"
+
+
+def _registrar_evento_seguranca(evento: str, detalhes: str, nivel: str = "warning") -> None:
+    """Registra eventos críticos de segurança (logins suspeitos, CSRF, CORS, 403) em Logs/security.log e stdout."""
+    ip = _obter_ip_cliente()
+    ua = (request.headers.get("User-Agent") or "-")[:160].replace("\n", " ").replace("\r", " ")
+    rota = f"{request.method} {request.path}"
+    msg = f"event={evento} ip={ip} route=\"{rota}\" ua=\"{ua}\" {detalhes}"
+    if nivel == "error":
+        security_log.error(msg)
+    elif nivel == "info":
+        security_log.info(msg)
+    else:
+        security_log.warning(msg)
 
 
 def _verificar_rate_limit(chave: str, max_tentativas: int, janela_segundos: int) -> bool:
@@ -131,39 +167,69 @@ def _url_redirecionamento_segura(destino: str | None) -> bool:
     return not partes.scheme and not partes.netloc
 
 
+def _origem_autorizada(origin: str, host_valido: str) -> bool:
+    """Verifica se o cabeçalho Origin pertence ao próprio host ou à whitelist explícita ALLOWED_ORIGINS."""
+    if not origin or origin == "null":
+        return False
+    origin_limpa = origin.strip().rstrip("/")
+    if origin_limpa in config.ALLOWED_ORIGINS:
+        return True
+    partes = urlsplit(origin_limpa)
+    return partes.scheme in ("http", "https") and partes.netloc == host_valido
+
+
 @app.before_request
 def _proteger_csrf_e_rate_limit_api():
-    """Valida token CSRF + mesma origem em mutações e aplica rate limit global em /api/*."""
+    """Força HTTPS em produção, valida CORS/Origin em /api/*, token CSRF em mutações e rate limit global."""
+    if config.FORCE_HTTPS and not config.FLASK_DEBUG and not request.is_secure:
+        url_https = request.url.replace("http://", "https://", 1)
+        return redirect(url_https, code=301)
+
+    origin = request.headers.get("Origin")
+    referer = request.headers.get("Referer")
+    host_valido = request.host
+
     if request.path.startswith("/api/"):
+        if origin and not _origem_autorizada(origin, host_valido):
+            _registrar_evento_seguranca("cors_blocked", f"origin=\"{origin[:120]}\"")
+            return jsonify({"erro": "Requisição bloqueada: origem CORS não autorizada."}), 403
+
+        if request.method == "OPTIONS":
+            resp_opt = app.make_response(("", 204))
+            return resp_opt
+
         chave_api = f"api_global:{current_user.id}" if current_user.is_authenticated else f"api_global_ip:{_obter_ip_cliente()}"
         if not _verificar_rate_limit(chave_api, max_tentativas=120, janela_segundos=60):
+            _registrar_evento_seguranca("api_rate_limit", f"bucket={chave_api}")
             return jsonify({"erro": "Limite de requisições excedido. Aguarde alguns segundos e tente novamente."}), 429
 
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
-        origin = request.headers.get("Origin")
-        referer = request.headers.get("Referer")
-        host_valido = request.host
-
         if origin:
-            if origin == "null" or urlsplit(origin).netloc != host_valido:
+            if not _origem_autorizada(origin, host_valido):
+                _registrar_evento_seguranca("csrf_invalid_origin", f"origin=\"{origin[:120]}\"")
                 return jsonify({"erro": "Requisição bloqueada: origem inválida (CSRF)."}), 403
         elif referer:
             if urlsplit(referer).netloc != host_valido:
+                _registrar_evento_seguranca("csrf_invalid_referer", f"referer=\"{referer[:120]}\"")
                 return jsonify({"erro": "Requisição bloqueada: referenciador inválido (CSRF)."}), 403
 
         token_sessao = session.get("_csrf_token")
         token_enviado = request.headers.get("X-CSRF-Token") or request.form.get("_csrf_token")
         if not token_sessao or not token_enviado or not hmac.compare_digest(str(token_sessao), str(token_enviado)):
+            _registrar_evento_seguranca("csrf_invalid_token", "reason=missing_or_mismatch")
             return jsonify({"erro": "Requisição bloqueada: token CSRF ausente ou inválido."}), 403
 
 
 @app.after_request
 def _aplicar_headers_seguranca(response):
-    """Adiciona cabeçalhos HTTP de segurança (incluindo CSP e HSTS) e políticas de cache em todas as respostas."""
+    """Adiciona cabeçalhos HTTP de segurança (incluindo CSP, HSTS, COOP/CORP e CORS estrito) e políticas de cache."""
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; "
@@ -177,8 +243,18 @@ def _aplicar_headers_seguranca(response):
         "form-action 'self'; "
         "object-src 'none'",
     )
-    if not config.FLASK_DEBUG and (request.is_secure or config.SESSION_COOKIE_SECURE):
+    if not config.FLASK_DEBUG and (request.is_secure or config.SESSION_COOKIE_SECURE or config.FORCE_HTTPS):
         response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
+    origin = (request.headers.get("Origin") or "").strip().rstrip("/")
+    if origin and origin in config.ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-CSRF-Token"
+        vary_orig = response.headers.get("Vary", "")
+        if "origin" not in vary_orig.lower():
+            response.headers["Vary"] = f"{vary_orig}, Origin".lstrip(", ")
 
     if request.path.startswith("/fonts/") or request.path == "/favicon.ico" or request.path.startswith("/static/"):
         response.headers.setdefault("Cache-Control", "public, max-age=604800, immutable")
@@ -398,6 +474,55 @@ def _disparar_email_recuperacao_async(dados_token: dict, link_reset: str) -> Non
     )
 
 
+def _enviar_alerta_seguranca_email(assunto: str, corpo_texto: str) -> None:
+    """Envia alerta de segurança para SECURITY_ALERT_EMAIL (se SMTP estiver configurado)."""
+    if not config.SECURITY_ALERT_EMAIL or not config.SMTP_HOST:
+        return
+    msg = EmailMessage()
+    msg["Subject"] = assunto
+    msg["From"] = config.SMTP_FROM
+    msg["To"] = config.SECURITY_ALERT_EMAIL
+    msg.set_content(corpo_texto)
+    try:
+        contexto_ssl = ssl.create_default_context()
+        if config.SMTP_USE_SSL:
+            with smtplib.SMTP_SSL(config.SMTP_HOST, config.SMTP_PORT, timeout=15, context=contexto_ssl) as server:
+                if config.SMTP_USER and config.SMTP_PASSWORD:
+                    server.login(config.SMTP_USER, config.SMTP_PASSWORD)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=15) as server:
+                server.ehlo()
+                if config.SMTP_USE_TLS:
+                    server.starttls(context=contexto_ssl)
+                    server.ehlo()
+                if config.SMTP_USER and config.SMTP_PASSWORD:
+                    server.login(config.SMTP_USER, config.SMTP_PASSWORD)
+                server.send_message(msg)
+        security_log.info(f"event=security_alert_sent to={config.SECURITY_ALERT_EMAIL}")
+    except Exception as e:
+        log.error(f"Falha ao enviar alerta de segurança por e-mail: {e}")
+
+
+def _alertar_login_suspeito_async(ip_cliente: str, username: str, motivo: str) -> None:
+    """Registra evento de segurança e dispara alerta por e-mail com cooldown de 15 minutos por IP/usuário."""
+    chave_cooldown = f"sec_alert:{ip_cliente}:{(username or '').lower()}"
+    if not _verificar_rate_limit(chave_cooldown, max_tentativas=1, janela_segundos=900):
+        return
+    if not config.SECURITY_ALERT_EMAIL or not config.SMTP_HOST:
+        return
+    assunto = "[BudgetControl] Alerta de segurança: tentativa suspeita de acesso"
+    corpo = (
+        f"Detectamos atividade suspeita de autenticação no BudgetControl.\n\n"
+        f"Motivo: {motivo}\n"
+        f"IP de origem: {ip_cliente}\n"
+        f"Usuário informado: {username or '(vazio)'}\n"
+        f"Horário (servidor): {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+        f"Consulte Logs/security.log para mais detalhes."
+    )
+    _obter_mail_executor().submit(_enviar_alerta_seguranca_email, assunto, corpo)
+
+
 # ── Rotas de Autenticação ────────────────────────────────────────────────────
 
 @app.route("/login", methods=["GET", "POST"])
@@ -429,6 +554,8 @@ def login():
         ):
             erro = "Muitas tentativas de login. Aguarde 1 minuto e tente novamente."
             log.warning(f"Rate limit atingido no login para IP={ip_cliente}, user='{username}'")
+            _registrar_evento_seguranca("login_rate_limited", f"user=\"{username[:60]}\"")
+            _alertar_login_suspeito_async(ip_cliente, username, "Bloqueio por excesso de tentativas de login (rate limit)")
             return render_template("login.html", erro=erro), 429
 
         usuario_data = database.buscar_usuario_por_username(username)
@@ -442,10 +569,13 @@ def login():
             _limpar_rate_limit(chave_rl_ip)
             _limpar_rate_limit(chave_rl_user)
             usuario_obj = Usuario(usuario_data)
+            session.clear()
             login_user(usuario_obj, remember=False)
+            session["_csrf_token"] = secrets.token_urlsafe(32)
             session.permanent = True
             database.atualizar_ultimo_acesso_async(usuario_data["id"])
             log.info(f"Login bem-sucedido: {username}")
+            _registrar_evento_seguranca("login_success", f"user=\"{username[:60]}\"", nivel="info")
             next_page = request.args.get("next")
             if _url_redirecionamento_segura(next_page):
                 return redirect(next_page)
@@ -453,6 +583,7 @@ def login():
         else:
             erro = "Usuário ou senha incorretos."
             log.warning(f"Tentativa de login falhou para: '{username}'")
+            _registrar_evento_seguranca("login_failed", f"user=\"{username[:60]}\"")
     except Exception as e:
         log.error(f"Erro interno no processamento do login: {e}")
         erro = "Falha temporária de conexão. Tente novamente em instantes."
@@ -622,17 +753,16 @@ def redefinir_senha_token(token: str):
         ), 500
 
 
-@app.route("/logout", methods=["GET", "POST"])
+@app.route("/logout", methods=["POST"])
 @login_required
 def logout():
-    """Encerra a sessão do usuário."""
-    if request.method == "GET":
-        referer = request.headers.get("Referer", "")
-        if referer and urlsplit(referer).netloc != request.host:
-            return redirect(url_for("index"))
+    """Encerra a sessão do usuário (POST protegido por CSRF)."""
+    usuario_saindo = current_user.username
     database.invalidar_cache_usuario(int(current_user.id))
-    log.info(f"Logout: {current_user.username}")
+    log.info(f"Logout: {usuario_saindo}")
+    _registrar_evento_seguranca("logout", f"user=\"{usuario_saindo[:60]}\"", nivel="info")
     logout_user()
+    session.clear()
     return redirect(url_for("login"))
 
 
@@ -658,6 +788,7 @@ def api_trocar_senha():
 
     usuario_data = database.buscar_usuario_por_username(current_user.username)
     if not usuario_data or not database.verificar_senha(senha_atual, usuario_data["senha_hash"]):
+        _registrar_evento_seguranca("password_change_failed", f"user=\"{current_user.username[:60]}\"")
         return jsonify({"erro": "Senha atual incorreta."}), 403
 
     try:
@@ -668,6 +799,7 @@ def api_trocar_senha():
             session.permanent = True
         _limpar_rate_limit(chave_rl)
         log.info(f"Senha alterada: {current_user.username}")
+        _registrar_evento_seguranca("password_changed", f"user=\"{current_user.username[:60]}\"", nivel="info")
         return jsonify({"sucesso": True, "mensagem": "Senha alterada com sucesso!"})
     except ValueError as ve:
         return jsonify({"erro": str(ve)}), 400
@@ -682,6 +814,8 @@ def admin_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if not current_user.is_authenticated or current_user.tipo != "admin":
+            usuario_ref = current_user.username if current_user.is_authenticated else "anon"
+            _registrar_evento_seguranca("admin_access_denied", f"user=\"{usuario_ref[:60]}\"")
             return jsonify({"erro": "Acesso negado. Apenas administradores podem executar esta ação."}), 403
         return f(*args, **kwargs)
     return decorated_function
@@ -690,6 +824,8 @@ def admin_required(f):
 def _negar_se_sem_permissao(chave: str, descricao_acao: str):
     """Retorna uma resposta JSON 403 caso o usuário atual não possua a permissão especificada, ou None se permitido."""
     if not current_user.is_authenticated or not current_user.tem_permissao(chave):
+        usuario_ref = current_user.username if current_user.is_authenticated else "anon"
+        _registrar_evento_seguranca("permission_denied", f"user=\"{usuario_ref[:60]}\" perm={chave}")
         return jsonify({
             "erro": f"Acesso negado: você não possui permissão para {descricao_acao}. Solicite liberação ao administrador."
         }), 403
@@ -902,8 +1038,20 @@ def favicon():
 
 @app.route("/fonts/<path:nome_arquivo>")
 def fonte(nome_arquivo: str):
-    """Serve as fontes locais utilizadas pela interface."""
+    """Serve apenas arquivos de fonte locais permitidos (bloqueia arquivos auxiliares e traversal)."""
+    if Path(nome_arquivo).suffix.lower() not in _EXTENSOES_FONTE_PERMITIDAS:
+        return ("Arquivo não encontrado.", 404)
     return send_from_directory(PASTA_FONTES, nome_arquivo)
+
+
+def _validar_data_iso(valor: str, nome_campo: str = "data") -> str:
+    """Valida se a string segue estritamente o formato YYYY-MM-DD."""
+    texto = (valor or "").strip()
+    try:
+        datetime.strptime(texto, "%Y-%m-%d")
+    except ValueError:
+        raise ValueError(f"O campo '{nome_campo}' deve estar no formato válido AAAA-MM-DD.")
+    return texto
 
 
 # ── Listas Auxiliares Consolidadas (Setores, Fornecedores e Categorias) ──────
@@ -1164,10 +1312,18 @@ def api_despesas():
 
         if not descricao:
             return jsonify({"erro": "A descrição da despesa é obrigatória."}), 400
+        if len(descricao) > 255:
+            return jsonify({"erro": "A descrição da despesa deve ter no máximo 255 caracteres."}), 400
+        if len(destino) > 255:
+            return jsonify({"erro": "O destino/finalidade deve ter no máximo 255 caracteres."}), 400
         if valor <= 0:
             return jsonify({"erro": "O valor da despesa deve ser maior que zero."}), 400
         if not data_compra:
             return jsonify({"erro": "A data da compra é obrigatória."}), 400
+        try:
+            data_compra = _validar_data_iso(data_compra, "data_compra")
+        except ValueError as ve:
+            return jsonify({"erro": str(ve)}), 400
         if not setor_id:
             return jsonify({"erro": "Selecione o setor responsável."}), 400
         if not setor_destino_id:
@@ -1199,6 +1355,11 @@ def api_despesas():
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
     data_fim = request.args.get("data_fim") or f"{ano_atual}-12-31"
+    try:
+        data_inicio = _validar_data_iso(data_inicio, "data_inicio")
+        data_fim = _validar_data_iso(data_fim, "data_fim")
+    except ValueError as ve:
+        return jsonify({"erro": str(ve)}), 400
 
     setor_id = request.args.get("setor_id", type=int) or None
     setor_destino_id = request.args.get("setor_destino_id", type=int) or None
@@ -1259,10 +1420,18 @@ def api_despesa_item(despesa_id: int):
 
         if not descricao:
             return jsonify({"erro": "A descrição da despesa é obrigatória."}), 400
+        if len(descricao) > 255:
+            return jsonify({"erro": "A descrição da despesa deve ter no máximo 255 caracteres."}), 400
+        if len(destino) > 255:
+            return jsonify({"erro": "O destino/finalidade deve ter no máximo 255 caracteres."}), 400
         if valor <= 0:
             return jsonify({"erro": "O valor da despesa deve ser maior que zero."}), 400
         if not data_compra:
             return jsonify({"erro": "A data da compra é obrigatória."}), 400
+        try:
+            data_compra = _validar_data_iso(data_compra, "data_compra")
+        except ValueError as ve:
+            return jsonify({"erro": str(ve)}), 400
         if not setor_id:
             return jsonify({"erro": "Selecione o setor responsável."}), 400
         if not setor_destino_id:
@@ -1807,6 +1976,46 @@ def api_resetar_config_empresa():
     except Exception as e:
         log.error(f"Erro ao restaurar configuração da empresa: {e}")
         return jsonify({"erro": "Não foi possível restaurar o padrão da empresa."}), 500
+
+
+# ── Tratamento Global de Erros (Sem exposição de stack traces) ───────────────
+
+def _resposta_erro_segura(status: int, mensagem: str):
+    if request.path.startswith("/api/") or request.accept_mimetypes.best == "application/json":
+        return jsonify({"erro": mensagem}), status
+    return (mensagem, status, {"Content-Type": "text/plain; charset=utf-8"})
+
+
+@app.errorhandler(400)
+def _erro_400(_e):
+    return _resposta_erro_segura(400, "Requisição inválida.")
+
+
+@app.errorhandler(403)
+def _erro_403(_e):
+    return _resposta_erro_segura(403, "Acesso negado.")
+
+
+@app.errorhandler(404)
+def _erro_404(_e):
+    return _resposta_erro_segura(404, "Recurso não encontrado.")
+
+
+@app.errorhandler(405)
+def _erro_405(_e):
+    return _resposta_erro_segura(405, "Método HTTP não permitido.")
+
+
+@app.errorhandler(413)
+def _erro_413(_e):
+    _registrar_evento_seguranca("payload_too_large", f"limit={config.MAX_CONTENT_LENGTH}")
+    return _resposta_erro_segura(413, "O tamanho dos dados enviados excede o limite permitido pelo servidor.")
+
+
+@app.errorhandler(500)
+def _erro_500(e):
+    log.exception(f"Erro interno não tratado em {request.method} {request.path}: {e}")
+    return _resposta_erro_segura(500, "Erro interno do servidor. Tente novamente em instantes.")
 
 
 if __name__ == "__main__":

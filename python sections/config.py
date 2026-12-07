@@ -48,10 +48,17 @@ SECRET_KEY = _secret_key_env
 
 _cookie_secure_default = "0" if FLASK_DEBUG else "1"
 SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", _cookie_secure_default).strip().lower() in ("1", "true", "yes")
+FORCE_HTTPS = os.getenv("FORCE_HTTPS", "0" if FLASK_DEBUG else "1").strip().lower() in ("1", "true", "yes")
 TRUSTED_PROXY_COUNT = max(0, int(os.getenv("TRUSTED_PROXY_COUNT", "1")))
 USER_CACHE_TTL = max(0.0, float(os.getenv("USER_CACHE_TTL", "0")))
+MAX_CONTENT_LENGTH = max(262_144, int(os.getenv("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))))  # 2 MB padrão
 
-# ── Configurações de E-mail (SMTP) e Recuperação de Senha ────────────────────
+_raw_allowed_origins = os.getenv("ALLOWED_ORIGINS", "").strip()
+ALLOWED_ORIGINS: set[str] = {
+    o.strip().rstrip("/") for o in _raw_allowed_origins.split(",") if o.strip()
+}
+
+# ── Configurações de E-mail (SMTP), Alertas e Recuperação de Senha ───────────
 SMTP_HOST     = os.getenv("SMTP_HOST", "").strip()
 SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))
 SMTP_USER     = os.getenv("SMTP_USER", "").strip()
@@ -61,6 +68,7 @@ SMTP_USE_TLS  = os.getenv("SMTP_USE_TLS", "1").strip().lower() in ("1", "true", 
 SMTP_USE_SSL  = os.getenv("SMTP_USE_SSL", "0").strip().lower() in ("1", "true", "yes")
 APP_BASE_URL  = os.getenv("APP_BASE_URL", "").strip().rstrip("/")
 RESET_TOKEN_EXPIRA_MINUTOS = int(os.getenv("RESET_TOKEN_EXPIRA_MINUTOS", "30"))
+SECURITY_ALERT_EMAIL = os.getenv("SECURITY_ALERT_EMAIL", "").strip()
 
 
 # ── Configurações de Filtro do Relatório ─────────────────────────────────────
