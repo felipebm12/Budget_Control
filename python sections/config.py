@@ -58,6 +58,10 @@ ALLOWED_ORIGINS: set[str] = {
     o.strip().rstrip("/") for o in _raw_allowed_origins.split(",") if o.strip()
 }
 
+# ── Rate Limiting Distribuído (Redis Opcional — fallback automático em memória)
+REDIS_URL = os.getenv("REDIS_URL", "").strip()
+RATE_LIMIT_KEY_PREFIX = os.getenv("RATE_LIMIT_KEY_PREFIX", "bc:rl:").strip() or "bc:rl:"
+
 # ── Configurações de E-mail (SMTP), Alertas e Recuperação de Senha ───────────
 SMTP_HOST     = os.getenv("SMTP_HOST", "").strip()
 SMTP_PORT     = int(os.getenv("SMTP_PORT", "587"))

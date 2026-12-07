@@ -116,7 +116,10 @@ class SecurityVerificationSuite(unittest.TestCase):
         ]:
             self.assertEqual(resp.headers.get(header), expected, f"Header ausente/divergente: {header}")
         self.assertIn("max-age=31536000", resp.headers.get("Strict-Transport-Security", ""))
-        self.assertIn("default-src 'self'", resp.headers.get("Content-Security-Policy", ""))
+        csp = resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("default-src 'self'", csp)
+        self.assertIn("script-src 'self';", csp)
+        self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
         self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
         cookies = resp.headers.getlist("Set-Cookie")
         self.assertTrue(any("HttpOnly" in c and "Secure" in c and "SameSite=Lax" in c for c in cookies))
@@ -315,6 +318,35 @@ class SecurityVerificationSuite(unittest.TestCase):
         r_404_html = self.client.get("/pagina-inexistente", base_url=self.https_url)
         self.assertEqual(r_404_html.status_code, 404)
         self.assertNotIn("Traceback", r_404_html.get_data(as_text=True))
+
+    def test_16_redis_rate_limiting_and_fallback(self):
+        class FakeRedis:
+            def __init__(self):
+                self.counts = {}
+
+            def eval(self, _script, _numkeys, key, _ttl):
+                self.counts[key] = self.counts.get(key, 0) + 1
+                return self.counts[key]
+
+            def delete(self, key):
+                self.counts.pop(key, None)
+
+        fake = FakeRedis()
+        with patch.object(app_module, "_obter_redis_client", return_value=fake):
+            self.assertTrue(app_module._verificar_rate_limit("k_redis", 2, 60))
+            self.assertTrue(app_module._verificar_rate_limit("k_redis", 2, 60))
+            self.assertFalse(app_module._verificar_rate_limit("k_redis", 2, 60))
+            app_module._limpar_rate_limit("k_redis")
+            self.assertTrue(app_module._verificar_rate_limit("k_redis", 2, 60))
+
+        class BrokenRedis:
+            def eval(self, *_args, **_kwargs):
+                raise ConnectionError("Redis offline")
+
+        with patch.object(app_module, "_obter_redis_client", return_value=BrokenRedis()):
+            self.assertTrue(app_module._verificar_rate_limit("k_fallback", 2, 60))
+            self.assertTrue(app_module._verificar_rate_limit("k_fallback", 2, 60))
+            self.assertFalse(app_module._verificar_rate_limit("k_fallback", 2, 60))
 
 
 if __name__ == "__main__":

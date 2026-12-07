@@ -417,7 +417,7 @@ function renderResumoOrcamentos(setores, ano) {
         <span>${escapeHtml(s.percentual_fmt)} utilizado</span>
       </div>
       <button type="button" class="btn btn-outline" style="font-size:.78rem; padding:.3rem .7rem; margin-top:.25rem;"
-        onclick="abrirOrcamentoSetor(${Number(s.setor_id)}, '${escapeJsAttr(s.setor_nome)}', ${Number(ano)})">
+        data-action="abrir-orcamento-setor" data-setor-id="${Number(s.setor_id)}" data-setor-nome="${escapeHtml(s.setor_nome)}" data-ano="${Number(ano)}">
         ${temPermissao("orcamentos_editar") ? "Definir Orçamento" : "Ver Orçamento Mensal"}
       </button>
     `;

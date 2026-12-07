@@ -156,8 +156,8 @@ Todas exigem `@login_required` + `@admin_required`.
   1. **Same-Origin:** `Origin` ou `Referer` deve corresponder exatamente a `request.host`.
   2. **Token CSRF de Sessão:** header `X-CSRF-Token` ou campo de formulário `_csrf_token` validado via `hmac.compare_digest` contra `session["_csrf_token"]`.
 
-### 5.3 Rate Limiting em Memória (`_rate_limit_buckets`)
-Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.000` chaves e teto rígido de `_RATE_LIMIT_MAX_KEYS = 5.000`:
+### 5.3 Rate Limiting (Redis Distribuído Opcional + Fallback em Memória)
+Quando `REDIS_URL` está configurado, o rate limiting utiliza cliente Redis fork-safe com script Lua atômico (`INCR` + `EXPIRE`), compartilhando contadores entre todos os workers e instâncias. Na ausência de `REDIS_URL` ou em falha temporária de rede, o sistema faz fallback transparente para a estrutura em memória thread-safe (`threading.Lock`) com eviction automática acima de `1.000` chaves e teto rígido de `_RATE_LIMIT_MAX_KEYS = 5.000`:
 
 | Escopo | Limite | Janela | HTTP em Excesso |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Estrutura thread-safe (`threading.Lock`) com eviction automática acima de `1.00
 ### 5.4 Cabeçalhos HTTP de Segurança, HTTPS e CORS (`before_request` / `after_request`)
 - **HTTPS Obrigatório:** `FORCE_HTTPS=1` (padrão em produção) redireciona `http://` para `https://` (`301`) respeitando `ProxyFix`.
 - **CORS Estrito:** `Origin` em `/api/*` é validado em todos os métodos HTTP contra mesma origem ou whitelist explícita `ALLOWED_ORIGINS` (bloqueio `403` para origens não autorizadas).
-- `Content-Security-Policy`: `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`
+- `Content-Security-Policy`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'` (zero scripts inline e zero atributos `onclick` inline; eventos gerenciados via `addEventListener` e delegação `data-action`).
 - `Strict-Transport-Security`: `max-age=31536000; includeSubDomains` (ativo em produção sobre HTTPS)
 - `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`
 - `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `X-Permitted-Cross-Domain-Policies: none`

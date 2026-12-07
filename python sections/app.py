@@ -78,10 +78,52 @@ app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 app.config["MAX_CONTENT_LENGTH"] = config.MAX_CONTENT_LENGTH
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 604800  # 7 dias para arquivos estáticos (/static/css/style.css)
 
-# ── Rate Limiting em Memória (Proteção contra Força Bruta e Flood) ───────────
+# ── Rate Limiting (Redis Distribuído Opcional + Fallback em Memória) ─────────
 _rate_limit_lock = threading.Lock()
 _rate_limit_buckets: dict[str, list[float]] = {}
 _RATE_LIMIT_MAX_KEYS = 5000
+
+_redis_lock = threading.Lock()
+_redis_client = None
+_redis_pid: int | None = None
+_redis_init_failed = False
+
+_REDIS_RL_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+return current
+"""
+
+
+def _obter_redis_client():
+    """Retorna cliente Redis fork-safe quando REDIS_URL estiver configurado, ou None para usar memória local."""
+    global _redis_client, _redis_pid, _redis_init_failed
+    if not config.REDIS_URL or _redis_init_failed:
+        return None
+    pid_atual = os.getpid()
+    if _redis_client is not None and _redis_pid == pid_atual:
+        return _redis_client
+    with _redis_lock:
+        if _redis_client is not None and _redis_pid == pid_atual:
+            return _redis_client
+        try:
+            import redis as _redis_mod
+            _redis_client = _redis_mod.Redis.from_url(
+                config.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=1.5,
+                socket_timeout=1.5,
+                health_check_interval=30,
+            )
+            _redis_pid = pid_atual
+            log.info("Rate limiting distribuído inicializado com Redis.")
+            return _redis_client
+        except Exception as e:
+            _redis_init_failed = True
+            log.warning(f"Redis indisponível para rate limiting (usando fallback em memória): {e}")
+            return None
 
 
 def _obter_ip_cliente() -> str:
@@ -104,7 +146,16 @@ def _registrar_evento_seguranca(evento: str, detalhes: str, nivel: str = "warnin
 
 
 def _verificar_rate_limit(chave: str, max_tentativas: int, janela_segundos: int) -> bool:
-    """Retorna True se dentro do limite, False se excedeu a cota na janela de tempo."""
+    """Retorna True se dentro do limite, False se excedeu a cota na janela de tempo (Redis ou memória)."""
+    cliente_redis = _obter_redis_client()
+    if cliente_redis is not None:
+        try:
+            chave_redis = f"{config.RATE_LIMIT_KEY_PREFIX}{chave}"
+            contagem = int(cliente_redis.eval(_REDIS_RL_LUA, 1, chave_redis, int(janela_segundos)))
+            return contagem <= max_tentativas
+        except Exception as e:
+            log.warning(f"Falha temporária no Redis de rate limiting (fallback em memória): {e}")
+
     agora = time.monotonic()
     with _rate_limit_lock:
         if len(_rate_limit_buckets) > 1000:
@@ -134,6 +185,12 @@ def _verificar_rate_limit(chave: str, max_tentativas: int, janela_segundos: int)
 
 
 def _limpar_rate_limit(chave: str) -> None:
+    cliente_redis = _obter_redis_client()
+    if cliente_redis is not None:
+        try:
+            cliente_redis.delete(f"{config.RATE_LIMIT_KEY_PREFIX}{chave}")
+        except Exception:
+            pass
     with _rate_limit_lock:
         _rate_limit_buckets.pop(chave, None)
 
@@ -233,7 +290,7 @@ def _aplicar_headers_seguranca(response):
     response.headers.setdefault(
         "Content-Security-Policy",
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "font-src 'self' data:; "

@@ -411,7 +411,7 @@ function renderTabelaDetalhada(despesas) {
             <h3 class="empty-state-titulo">Nenhuma despesa corresponde à busca${termo ? ` "${escapeHtml(termo)}"` : ""}</h3>
             <p class="empty-state-desc">Tente outro termo (descrição, setor, fornecedor ou categoria) ou limpe o campo de busca para ver todas as despesas do período.</p>
             <div class="empty-state-acoes">
-              <button type="button" class="btn btn-outline" onclick="const i=document.getElementById('filtro-busca-tabela'); if(i){i.value=''; reaplicarOrdenacaoTabela(); i.focus();}">Limpar busca</button>
+              <button type="button" class="btn btn-outline" data-action="limpar-busca-tabela">Limpar busca</button>
             </div>
           </div>
         </td>
@@ -427,14 +427,14 @@ function renderTabelaDetalhada(despesas) {
     tr.dataset.despesaId = Number(d.id);
     const rotinaHtml = podeEditarDesp
       ? `<span class="acoes-tabela-rotina">
-          <button type="button" class="btn-icone btn-icone-edit" title="Editar lançamento" onclick="abrirModalEditarDespesa(${Number(d.id)})">
+          <button type="button" class="btn-icone btn-icone-edit" title="Editar lançamento" data-action="editar-despesa" data-id="${Number(d.id)}">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
           </button>
         </span>`
       : "";
     const perigoHtml = podeExcluirDesp
       ? `<span class="${podeEditarDesp ? "acoes-tabela-perigo" : "acoes-tabela-rotina"}">
-          <button type="button" class="btn-icone btn-icone-del" title="Excluir despesa" onclick="confirmarExcluirDespesa(${Number(d.id)}, '${escapeJsAttr(d.descricao)}', '${escapeJsAttr(d.valor_fmt)}')">
+          <button type="button" class="btn-icone btn-icone-del" title="Excluir despesa" data-action="excluir-despesa" data-id="${Number(d.id)}" data-descricao="${escapeHtml(d.descricao)}" data-valor-fmt="${escapeHtml(d.valor_fmt)}">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"/>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>

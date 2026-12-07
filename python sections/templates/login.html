@@ -9,7 +9,7 @@
 {% block body_attrs %} class="login-page"{% endblock %}
 
 {% block content %}
-  <div class="login-card" id="login-card">
+  <div class="login-card" id="login-card"{% if erro %} data-has-error="true"{% endif %}>
     <!-- Marca -->
     <div class="login-brand">
       <div class="login-brand-icon{% if empresa_config.icone_tipo == 'upload' and empresa_config.icone_imagem %} login-brand-icon--img{% endif %}">
@@ -104,74 +104,5 @@
 {% endblock %}
 
 {% block scripts %}
-  <script>
-    // Toggle mostrar/ocultar senha
-    const btnToggle = document.getElementById('btn-toggle-senha');
-    const inputSenha = document.getElementById('senha');
-    const icoFechado = document.getElementById('ico-olho-fechado');
-    const icoAberto  = document.getElementById('ico-olho-aberto');
-
-    btnToggle.addEventListener('click', () => {
-      const visivel = inputSenha.type === 'text';
-      inputSenha.type = visivel ? 'password' : 'text';
-      icoFechado.style.display = visivel ? '' : 'none';
-      icoAberto.style.display  = visivel ? 'none' : '';
-    });
-
-    // Validação inline explicativa junto ao campo
-    function mostrarErroAuth(input, msg) {
-      input.classList.add('campo-invalido');
-      input.setAttribute('aria-invalid', 'true');
-      const wrap = input.closest('.login-input-wrap') || input;
-      let err = wrap.nextElementSibling;
-      if (!err || !err.classList.contains('campo-erro-msg')) {
-        err = document.createElement('span');
-        err.className = 'campo-erro-msg';
-        err.setAttribute('role', 'alert');
-        wrap.insertAdjacentElement('afterend', err);
-      }
-      err.textContent = msg;
-    }
-
-    function limparErroAuth(input) {
-      input.classList.remove('campo-invalido');
-      input.removeAttribute('aria-invalid');
-      const wrap = input.closest('.login-input-wrap') || input;
-      const err = wrap.nextElementSibling;
-      if (err && err.classList.contains('campo-erro-msg')) err.remove();
-    }
-
-    const inputUser = document.getElementById('username');
-    [inputUser, inputSenha].forEach((el) => {
-      el.addEventListener('input', () => limparErroAuth(el));
-    });
-
-    // Shake no card se houver erro
-    {% if erro %}
-    const card = document.getElementById('login-card');
-    card.classList.add('shake');
-    card.addEventListener('animationend', () => card.classList.remove('shake'), { once: true });
-    {% endif %}
-
-    // Validação inline e feedback de loading no botão
-    document.getElementById('form-login').addEventListener('submit', function (e) {
-      let primeiroErro = null;
-      if (!inputUser.value.trim()) {
-        mostrarErroAuth(inputUser, 'Informe seu nome de usuário para entrar.');
-        primeiroErro = primeiroErro || inputUser;
-      }
-      if (!inputSenha.value) {
-        mostrarErroAuth(inputSenha, 'Informe sua senha de acesso.');
-        primeiroErro = primeiroErro || inputSenha;
-      }
-      if (primeiroErro) {
-        e.preventDefault();
-        primeiroErro.focus();
-        return;
-      }
-      const btn = document.getElementById('btn-login');
-      btn.disabled = true;
-      btn.textContent = 'Entrando...';
-    });
-  </script>
+  <script src="{{ url_for('static', filename='js/app/auth.js') }}"></script>
 {% endblock %}

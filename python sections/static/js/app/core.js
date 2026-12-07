@@ -1,3 +1,17 @@
+// Leitura segura do contexto inicial injetado via <script type="application/json"> (CSP estrita)
+const _APP_BOOT = (() => {
+  try {
+    const el = document.getElementById("app-boot-data");
+    return el ? JSON.parse(el.textContent || "{}") : {};
+  } catch {
+    return {};
+  }
+})();
+const CURRENT_USER_ID = _APP_BOOT.userId ?? null;
+const CURRENT_USER_TIPO = _APP_BOOT.userTipo || "";
+const CURRENT_USER_PERMISSOES = _APP_BOOT.userPermissoes || {};
+const EMPRESA_CONFIG_INICIAL = _APP_BOOT.empresaConfig || {};
+
 // Proteção CSRF automática: anexa X-CSRF-Token em todas as requisições de mutação de mesma origem
 (() => {
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
@@ -16,6 +30,124 @@
     return originalFetch(input, init);
   };
 })();
+
+// Delegação centralizada de eventos de clique (substitui atributos onclick inline para CSP sem unsafe-inline)
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-action]");
+  if (!btn) return;
+  const acao = btn.dataset.action;
+
+  switch (acao) {
+    case "limpar-busca-tabela": {
+      const i = document.getElementById("filtro-busca-tabela");
+      if (i) {
+        i.value = "";
+        reaplicarOrdenacaoTabela();
+        i.focus();
+      }
+      break;
+    }
+    case "editar-despesa":
+      abrirModalEditarDespesa(Number(btn.dataset.id));
+      break;
+    case "excluir-despesa":
+      confirmarExcluirDespesa(Number(btn.dataset.id), btn.dataset.descricao || "", btn.dataset.valorFmt || "");
+      break;
+    case "abrir-orcamento-setor":
+      abrirOrcamentoSetor(Number(btn.dataset.setorId), btn.dataset.setorNome || "", Number(btn.dataset.ano));
+      break;
+    case "preset-permissoes":
+      aplicarPresetPermissoes(btn.dataset.prefixo || "", btn.dataset.preset || "");
+      break;
+    case "limpar-busca-usuarios": {
+      const i = document.getElementById("busca-usuario-modal");
+      if (i) {
+        i.value = "";
+        renderTabelaUsuariosGestao(estado.usuarios);
+        i.focus();
+      }
+      break;
+    }
+    case "clicar-alvo": {
+      const alvo = document.getElementById(btn.dataset.targetId || "");
+      if (alvo) alvo.click();
+      break;
+    }
+    case "gerenciar-permissoes-usuario":
+      gerenciarPermissoesUsuario(Number(btn.dataset.id));
+      break;
+    case "avisar-erro":
+      avisarErro(btn.dataset.msg || "Ação não permitida.");
+      break;
+    case "excluir-usuario":
+      confirmarExcluirUsuario(Number(btn.dataset.id), btn.dataset.username || "");
+      break;
+    case "editar-usuario":
+      editarUsuario(
+        Number(btn.dataset.id),
+        btn.dataset.nome || "",
+        btn.dataset.tipo || "usuario",
+        btn.dataset.ativo === "true"
+      );
+      break;
+    case "redefinir-senha-usuario":
+      redefinirSenhaUsuario(Number(btn.dataset.id), btn.dataset.username || "");
+      break;
+    case "limpar-busca-setores": {
+      const i = document.getElementById("busca-setor-modal");
+      if (i) {
+        i.value = "";
+        renderTabelaSetoresGestao(estado.setores);
+        i.focus();
+      }
+      break;
+    }
+    case "editar-setor":
+      editarSetor(
+        Number(btn.dataset.id),
+        btn.dataset.nome || "",
+        btn.dataset.descricao || "",
+        btn.dataset.realizaCompras === "true"
+      );
+      break;
+    case "excluir-setor":
+      confirmarExcluirSetor(Number(btn.dataset.id), btn.dataset.nome || "", Number(btn.dataset.qtdDespesas || 0));
+      break;
+    case "limpar-busca-fornecedores": {
+      const i = document.getElementById("busca-fornecedor-modal");
+      if (i) {
+        i.value = "";
+        renderTabelaFornecedoresGestao(estado.fornecedores);
+        i.focus();
+      }
+      break;
+    }
+    case "editar-fornecedor":
+      editarFornecedor(Number(btn.dataset.id), btn.dataset.nome || "", btn.dataset.descricao || "");
+      break;
+    case "excluir-fornecedor":
+      confirmarExcluirFornecedor(Number(btn.dataset.id), btn.dataset.nome || "", Number(btn.dataset.qtdDespesas || 0));
+      break;
+    case "limpar-busca-categorias": {
+      const i = document.getElementById("busca-categoria-modal");
+      if (i) {
+        i.value = "";
+        renderTabelaCategoriasGestao(estado.categorias);
+        i.focus();
+      }
+      break;
+    }
+    case "editar-categoria":
+      editarCategoria(Number(btn.dataset.id), btn.dataset.nome || "", btn.dataset.descricao || "");
+      break;
+    case "excluir-categoria":
+      confirmarExcluirCategoria(Number(btn.dataset.id), btn.dataset.nome || "", Number(btn.dataset.qtdDespesas || 0));
+      break;
+    default:
+      break;
+  }
+});
+
 const CATALOGO_PERMISSOES = [
   { chave: "despesas_criar", titulo: "Cadastrar Despesas", desc: "Registrar novos lançamentos financeiros", grupo: "Despesas", padrao: true },
   { chave: "despesas_editar", titulo: "Editar Despesas", desc: "Alterar lançamentos existentes", grupo: "Despesas", padrao: true },

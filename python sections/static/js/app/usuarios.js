@@ -40,9 +40,9 @@ function montarHtmlPainelPermissoes(prefixoId, permissoesAtuais = null, oculto =
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.35rem;">
         <span style="font-size:0.8rem; font-weight:700; color:var(--cinza-800);">Permissões do Usuário</span>
         <div style="display:flex; gap:0.3rem; flex-wrap:wrap;">
-          <button type="button" onclick="aplicarPresetPermissoes('${prefixoId}', 'completo')" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Liberar Tudo</button>
-          <button type="button" onclick="aplicarPresetPermissoes('${prefixoId}', 'operador')" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Operador (Padrão)</button>
-          <button type="button" onclick="aplicarPresetPermissoes('${prefixoId}', 'leitura')" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Somente Leitura</button>
+          <button type="button" data-action="preset-permissoes" data-prefixo="${escapeHtml(prefixoId)}" data-preset="completo" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Liberar Tudo</button>
+          <button type="button" data-action="preset-permissoes" data-prefixo="${escapeHtml(prefixoId)}" data-preset="operador" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Operador (Padrão)</button>
+          <button type="button" data-action="preset-permissoes" data-prefixo="${escapeHtml(prefixoId)}" data-preset="leitura" style="font-size:0.68rem; padding:0.18rem 0.48rem; border-radius:4px; border:1px solid var(--cinza-300); background:#fff; cursor:pointer; font-weight:600; color:var(--cinza-800);">Somente Leitura</button>
         </div>
       </div>
       ${gruposHtml}
@@ -129,8 +129,8 @@ function renderTabelaUsuariosGestao(usuarios) {
   if (!usuarios || usuarios.length === 0) {
     const termo = (document.getElementById("busca-usuario-modal")?.value || "").trim();
     const acaoHtml = termo
-      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-usuario-modal'); if(i){i.value=''; renderTabelaUsuariosGestao(estado.usuarios); i.focus();}">Limpar busca</button>`
-      : `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-usuario')?.click()">+ Novo Usuário</button>`;
+      ? `<button type="button" class="btn btn-outline" data-action="limpar-busca-usuarios">Limpar busca</button>`
+      : `<button type="button" class="btn btn-primario" data-action="clicar-alvo" data-target-id="btn-abrir-novo-usuario">+ Novo Usuário</button>`;
     tbody.innerHTML = `
       <tr>
         <td colspan="8" style="padding: 1.5rem 1rem; white-space: normal;">
@@ -160,7 +160,7 @@ function renderTabelaUsuariosGestao(usuarios) {
 
     const badgePermissoes = ehAdmin
       ? `<span class="badge badge-ok" title="Administradores possuem todas as permissões">Acesso Total</span>`
-      : `<button type="button" onclick="gerenciarPermissoesUsuario(${Number(u.id)})"
+      : `<button type="button" data-action="gerenciar-permissoes-usuario" data-id="${Number(u.id)}"
            title="${escapeHtml(resumoTooltip)} — Clique para configurar"
            style="border:1px solid var(--cinza-300); background:${qtdAtivas === 0 ? '#f3f4f6' : '#eff6ff'}; color:${qtdAtivas === 0 ? '#4b5563' : '#1d4ed8'}; border-radius:999px; padding:0.2rem 0.65rem; font-size:0.75rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:0.3rem;">
            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -174,18 +174,18 @@ function renderTabelaUsuariosGestao(usuarios) {
     const ehProprioUsuario = CURRENT_USER_ID !== null && u.id === CURRENT_USER_ID;
 
     const btnPermissoes = ehAdmin
-      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Administradores já possuem todas as permissões. Altere o perfil para Usuário para personalizar." onclick="avisarErro('Administradores já possuem acesso total. Altere o perfil para Usuário para personalizar permissões.')">
+      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Administradores já possuem todas as permissões. Altere o perfil para Usuário para personalizar." data-action="avisar-erro" data-msg="Administradores já possuem acesso total. Altere o perfil para Usuário para personalizar permissões.">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
          </button>`
-      : `<button type="button" class="btn-icone btn-icone-edit" style="color:#2563eb;" title="Configurar permissões deste usuário" onclick="gerenciarPermissoesUsuario(${Number(u.id)})">
+      : `<button type="button" class="btn-icone btn-icone-edit" style="color:#2563eb;" title="Configurar permissões deste usuário" data-action="gerenciar-permissoes-usuario" data-id="${Number(u.id)}">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
          </button>`;
 
     const btnExcluir = ehProprioUsuario
-      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Você não pode excluir sua própria conta conectada. Peça a outro administrador para fazê-lo." onclick="avisarErro('Você não pode excluir sua própria conta enquanto estiver conectado.')">
+      ? `<button type="button" class="btn-icone btn-icone-bloqueado" aria-disabled="true" data-motivo-bloqueio="Você não pode excluir sua própria conta conectada. Peça a outro administrador para fazê-lo." data-action="avisar-erro" data-msg="Você não pode excluir sua própria conta enquanto estiver conectado.">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
          </button>`
-      : `<button type="button" class="btn-icone btn-icone-del" title="Excluir usuário" onclick="confirmarExcluirUsuario(${Number(u.id)}, '${escapeJsAttr(u.username)}')">
+      : `<button type="button" class="btn-icone btn-icone-del" title="Excluir usuário" data-action="excluir-usuario" data-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">
            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
          </button>`;
 
@@ -205,10 +205,10 @@ function renderTabelaUsuariosGestao(usuarios) {
         <div class="acoes-tabela">
           <span class="acoes-tabela-rotina">
             ${btnPermissoes}
-            <button type="button" class="btn-icone btn-icone-edit" title="Editar dados e permissões do usuário" onclick="editarUsuario(${Number(u.id)}, '${escapeJsAttr(u.nome_completo)}', '${escapeJsAttr(u.tipo)}', ${Boolean(u.ativo)})">
+            <button type="button" class="btn-icone btn-icone-edit" title="Editar dados e permissões do usuário" data-action="editar-usuario" data-id="${Number(u.id)}" data-nome="${escapeHtml(u.nome_completo)}" data-tipo="${escapeHtml(u.tipo)}" data-ativo="${Boolean(u.ativo)}">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
             </button>
-            <button type="button" class="btn-icone btn-icone-key" title="Redefinir senha ou enviar link de recuperação por e-mail" onclick="redefinirSenhaUsuario(${Number(u.id)}, '${escapeJsAttr(u.username)}')">
+            <button type="button" class="btn-icone btn-icone-key" title="Redefinir senha ou enviar link de recuperação por e-mail" data-action="redefinir-senha-usuario" data-id="${Number(u.id)}" data-username="${escapeHtml(u.username)}">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-1.5 1.5L14 9l-1.5-1.5L10 10l1.5 1.5L9 14l-1.5-1.5L5 15l2 2-3 3 1 1 3-3 2 2 1-1-1.5-1.5L10 14l1.5 1.5L14 13l-1.5-1.5L15 9l2 2 4-4-2-2z"/></svg>
             </button>
           </span>

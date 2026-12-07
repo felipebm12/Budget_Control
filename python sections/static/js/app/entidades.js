@@ -29,9 +29,9 @@ function renderTabelaSetoresGestao(setores) {
   if (!setores || setores.length === 0) {
     const termo = (document.getElementById("busca-setor-modal")?.value || "").trim();
     const acaoHtml = termo
-      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-setor-modal'); if(i){i.value=''; renderTabelaSetoresGestao(estado.setores); i.focus();}">Limpar busca</button>`
+      ? `<button type="button" class="btn btn-outline" data-action="limpar-busca-setores">Limpar busca</button>`
       : (temPermissao("setores_gerenciar")
-          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-setor-inline')?.click()">+ Novo Setor</button>`
+          ? `<button type="button" class="btn btn-primario" data-action="clicar-alvo" data-target-id="btn-abrir-novo-setor-inline">+ Novo Setor</button>`
           : "");
     tbody.innerHTML = `
       <tr>
@@ -63,12 +63,12 @@ function renderTabelaSetoresGestao(setores) {
     const acoesHtml = podeGerirSetores
       ? `<div class="acoes-tabela">
            <span class="acoes-tabela-rotina">
-             <button type="button" class="btn-icone btn-icone-edit" title="Editar setor" onclick="editarSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', '${escapeJsAttr(s.descricao)}', ${realizaCompras})">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar setor" data-action="editar-setor" data-id="${Number(s.id)}" data-nome="${escapeHtml(s.nome)}" data-descricao="${escapeHtml(s.descricao || "")}" data-realiza-compras="${realizaCompras}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
              </button>
            </span>
            <span class="acoes-tabela-perigo">
-             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirSetor(${Number(s.id)}, '${escapeJsAttr(s.nome)}', ${qtdDesp})">
+             <button type="button" ${btnDelAttrs} data-action="excluir-setor" data-id="${Number(s.id)}" data-nome="${escapeHtml(s.nome)}" data-qtd-despesas="${qtdDesp}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
              </button>
            </span>
@@ -264,9 +264,9 @@ function renderTabelaFornecedoresGestao(fornecedores) {
   if (!fornecedores || fornecedores.length === 0) {
     const termo = (document.getElementById("busca-fornecedor-modal")?.value || "").trim();
     const acaoHtml = termo
-      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-fornecedor-modal'); if(i){i.value=''; renderTabelaFornecedoresGestao(estado.fornecedores); i.focus();}">Limpar busca</button>`
+      ? `<button type="button" class="btn btn-outline" data-action="limpar-busca-fornecedores">Limpar busca</button>`
       : (temPermissao("fornecedores_gerenciar")
-          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-novo-fornecedor-inline')?.click()">+ Novo Fornecedor</button>`
+          ? `<button type="button" class="btn btn-primario" data-action="clicar-alvo" data-target-id="btn-abrir-novo-fornecedor-inline">+ Novo Fornecedor</button>`
           : "");
     tbody.innerHTML = `
       <tr>
@@ -293,12 +293,12 @@ function renderTabelaFornecedoresGestao(fornecedores) {
     const acoesHtml = podeGerirFornecedores
       ? `<div class="acoes-tabela">
            <span class="acoes-tabela-rotina">
-             <button type="button" class="btn-icone btn-icone-edit" title="Editar fornecedor" onclick="editarFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', '${escapeJsAttr(f.descricao)}')">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar fornecedor" data-action="editar-fornecedor" data-id="${Number(f.id)}" data-nome="${escapeHtml(f.nome)}" data-descricao="${escapeHtml(f.descricao || "")}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
              </button>
            </span>
            <span class="acoes-tabela-perigo">
-             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirFornecedor(${Number(f.id)}, '${escapeJsAttr(f.nome)}', ${qtdDesp})">
+             <button type="button" ${btnDelAttrs} data-action="excluir-fornecedor" data-id="${Number(f.id)}" data-nome="${escapeHtml(f.nome)}" data-qtd-despesas="${qtdDesp}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
              </button>
            </span>
@@ -483,9 +483,9 @@ function renderTabelaCategoriasGestao(categorias) {
   if (!categorias || categorias.length === 0) {
     const termo = (document.getElementById("busca-categoria-modal")?.value || "").trim();
     const acaoHtml = termo
-      ? `<button type="button" class="btn btn-outline" onclick="const i=document.getElementById('busca-categoria-modal'); if(i){i.value=''; renderTabelaCategoriasGestao(estado.categorias); i.focus();}">Limpar busca</button>`
+      ? `<button type="button" class="btn btn-outline" data-action="limpar-busca-categorias">Limpar busca</button>`
       : (temPermissao("categorias_gerenciar")
-          ? `<button type="button" class="btn btn-primario" onclick="document.getElementById('btn-abrir-nova-categoria-inline')?.click()">+ Nova Categoria</button>`
+          ? `<button type="button" class="btn btn-primario" data-action="clicar-alvo" data-target-id="btn-abrir-nova-categoria-inline">+ Nova Categoria</button>`
           : "");
     tbody.innerHTML = `
       <tr>
@@ -512,12 +512,12 @@ function renderTabelaCategoriasGestao(categorias) {
     const acoesHtml = podeGerirCategorias
       ? `<div class="acoes-tabela">
            <span class="acoes-tabela-rotina">
-             <button type="button" class="btn-icone btn-icone-edit" title="Editar categoria" onclick="editarCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', '${escapeJsAttr(c.descricao)}')">
+             <button type="button" class="btn-icone btn-icone-edit" title="Editar categoria" data-action="editar-categoria" data-id="${Number(c.id)}" data-nome="${escapeHtml(c.nome)}" data-descricao="${escapeHtml(c.descricao || "")}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
              </button>
            </span>
            <span class="acoes-tabela-perigo">
-             <button type="button" ${btnDelAttrs} onclick="confirmarExcluirCategoria(${Number(c.id)}, '${escapeJsAttr(c.nome)}', ${qtdDesp})">
+             <button type="button" ${btnDelAttrs} data-action="excluir-categoria" data-id="${Number(c.id)}" data-nome="${escapeHtml(c.nome)}" data-qtd-despesas="${qtdDesp}">
                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
              </button>
            </span>

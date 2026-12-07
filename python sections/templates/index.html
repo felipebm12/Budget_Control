@@ -35,13 +35,13 @@
 {% endblock %}
 
 {% block scripts %}
-  <!-- Contexto de usuário injetado pelo servidor (Jinja2) -->
-  <script>
-    const CURRENT_USER_ID = {{ current_user.id if current_user.is_authenticated else 'null' }};
-    const CURRENT_USER_TIPO = "{{ current_user.tipo if current_user.is_authenticated else '' }}";
-    const CURRENT_USER_PERMISSOES = {{ (current_user.permissoes if current_user.is_authenticated else {}) | tojson }};
-    const EMPRESA_CONFIG_INICIAL = {{ empresa_config | tojson }};
-  </script>
+  <!-- Contexto de usuário injetado pelo servidor (JSON não executável — compatível com CSP estrita) -->
+  <script id="app-boot-data" type="application/json">{{ {
+    "userId": (current_user.id | int) if current_user.is_authenticated else none,
+    "userTipo": current_user.tipo if current_user.is_authenticated else "",
+    "userPermissoes": (current_user.permissoes if current_user.is_authenticated else {}),
+    "empresaConfig": empresa_config
+  } | tojson }}</script>
   <!-- Módulos JS da Aplicação (ordem de carregamento preservada) -->
   <script src="{{ url_for('static', filename='js/app/core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/utils.js') }}"></script>
