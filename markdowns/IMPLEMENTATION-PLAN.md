@@ -10,11 +10,11 @@
 
 O núcleo operacional do BudgetControl SaaS já está implementado e pronto para uso corporativo em single-tenant:
 
-- [x] **Autenticação e Segurança:** `Flask-Login`, `bcrypt` (cost 12), proteção anti-timing attack, recuperação de senha via Magic Link (SHA-256, uso único, SMTP assíncrono), `session_version` para revogação imediata, CSRF duplo (token + same-origin), rate limiting em memória, CSP/HSTS e RLS habilitado nas 11 tabelas no Supabase.
+- [x] **Autenticação e Segurança de Produção:** `Flask-Login`, `bcrypt` (cost 12), proteção anti-timing attack, recuperação de senha via Magic Link (SHA-256, uso único, SMTP assíncrono), `session_version` para revogação imediata, rotação de CSRF no login, `/logout` restrito a `POST`, `FORCE_HTTPS=1`, CORS estrito (`ALLOWED_ORIGINS`), CSP estrita (`script-src 'self'`, zero scripts/`onclick` inline via `addEventListener`), rate limiting com suporte opcional a Redis (`REDIS_URL` + Lua atômico + fallback em memória), validação de *magic bytes* no upload de logo, `Logs/security.log` + alerta `SECURITY_ALERT_EMAIL`, error handlers globais e RLS habilitado nas 11 tabelas no Supabase.
 - [x] **Governança (RBAC) e Identidade da Empresa:** perfis `admin` e `usuario` + 8 permissões granulares em `jsonb` + painel de gestão de usuários com travas do último administrador + personalização de nome e logo/ícone da empresa (`configuracoes_empresa`) sincronizada no cabeçalho, login e recuperação de senha.
 - [x] **Core Financeiro:** CRUD completo de despesas (com *Setor Responsável* e *Setor de Destino*), setores (`realiza_compras`), fornecedores, categorias (rubricas) e orçamentos por setor (grade 12 meses, auto-save, lote atômico e resumo comparativo anual).
 - [x] **Dashboard, UI/UX & Exportações:** paleta `#d9642b` com neutros quentes, 10 padrões de UI/UX implementados (validação inline, rótulos acima de todos os campos/buscas, preservação de scroll e busca, steppers de 3 etapas, seleção óbvia além da cor, separação de ações destrutivas, estados vazios informativos, explicação de botões desativados e limite `65ch`), visões Resumida e Detalhada, KPIs dinâmicos e exportações em PDF, CSV e PNG.
-- [x] **Utilitários & Documentação:** CLIs `main.py` e `reset_senha.py`, auditoria automática por trigger em `despesas_auditoria` e documentação consolidada em `markdowns/`.
+- [x] **Testes de Segurança, CI & Documentação:** suíte automatizada com 16 testes defensivos em `tests/test_security.py`, pipeline GitHub Actions em `.github/workflows/ci.yml`, `.env.example`, CLIs `main.py` e `reset_senha.py`, auditoria automática por trigger em `despesas_auditoria` e documentação consolidada em `markdowns/`.
 
 ---
 
@@ -24,7 +24,7 @@ As fases abaixo estão ordenadas por **redução de risco técnico** primeiro, s
 
 ```mermaid
 flowchart LR
-    F0["Fase 0: Core v1.54 (Concluído)"] --> F1["Fase 1: Testes Automatizados & CI/CD"]
+    F0["Fase 0: Core + Security v1.54 (Concluído)"] --> F1["Fase 1: Testes de Integração DB & CI (Parcialmente Concluído)"]
     F1 --> F2["Fase 2: Tela de Auditoria & Retenção"]
     F2 --> F3["Fase 3: Gráficos & Importação em Lote"]
     F3 --> F4["Fase 4: Anexos/NF & Alertas Proativos"]
@@ -34,15 +34,15 @@ flowchart LR
 
 ---
 
-### Fase 1 — Qualidade, Testes Automatizados e CI/CD
-**Objetivo:** criar rede de segurança contra regressões antes de adicionar novas funcionalidades complexas.
+### Fase 1 — Qualidade, Testes Automatizados e CI/CD *(Segurança e CI base concluídos)*
+**Objetivo:** consolidar rede de segurança contra regressões antes de adicionar novas funcionalidades complexas.
 
-- **Entregáveis:**
-  - Suíte `pytest` cobrindo regras críticas (`calcular_status_orcamento`, `_validar_valor_monetario`, `_sanitizar_celula_csv`, `normalizar_permissoes`, validação de CSRF, RBAC `403`, travas do último admin e fluxo de Magic Link).
-  - Pipeline GitHub Actions executando `py_compile`, `pytest` e checagem de segredos em cada PR/push.
-  - Ambiente de testes com banco PostgreSQL efêmero (service container no CI) executando os scripts de `DB scripts/` do zero.
-- **Arquivos impactados:** `tests/` *(novo)*, `.github/workflows/ci.yml` *(novo)*, `python sections/requirements-dev.txt` *(novo)*.
-- **Critério de Pronto (DoD):** CI verde em `main` com cobertura das regras críticas de segurança e negócio sem alterar o comportamento da v1.54.
+- **Já entregue:**
+  - Suíte `tests/test_security.py` (16 testes cobrindo HTTPS, headers/CSP estrita, cookies, auth, CSRF, `/logout` POST, CORS, RBAC `403`, rate limit + Redis/fallback, Open Redirect, XSS, upload magic bytes, `/fonts` traversal, validação server-side, `bcrypt`, CSV injection e error handlers).
+  - Pipeline `.github/workflows/ci.yml` executando checagem de `.env`, `py_compile` e `unittest` em cada push/PR na `main`.
+- **Próximos entregáveis da fase:**
+  - Testes de integração com banco PostgreSQL efêmero (service container no CI) executando os scripts de `DB scripts/` do zero e validando regras de domínio (`calcular_status_orcamento`, orçamentos em lote, travas do último admin e fluxo completo de Magic Link).
+- **Critério de Pronto (DoD):** CI verde em `main` com cobertura de segurança e integração real de banco sem alterar o comportamento da v1.54.
 
 ---
 

@@ -59,14 +59,18 @@ Sistema corporativo completo de **Controle Orçamentário e Gestão de Despesas 
     - **Dentro do orçamento**: consumo abaixo de 80% do teto definido.
     - **Perto do orçamento**: consumo entre 80% e 99%, sinalizando atenção preventiva.
     - **Acima do orçamento**: consumo em 100% ou superior (ou gasto sem orçamento definido).
-- **Autenticação, Recuperação de Senha por E-mail & Controle de Acesso**:
-  - Login com `Flask-Login`, proteção CSRF dupla, rate limiting em memória, `bcrypt` (cost 12) e tela de login alinhada à identidade visual da empresa.
+- **Autenticação, Recuperação de Senha por E-mail & Segurança de Produção**:
+  - Login com `Flask-Login`, `bcrypt` (cost 12), rotação de token CSRF no login, `/logout` restrito a `POST` com CSRF, proteção CSRF dupla (`Origin`/`Referer` + token), redirecionamento obrigatório HTTP -> HTTPS (`FORCE_HTTPS=1`), CORS estrito (`ALLOWED_ORIGINS`) e CSP estrita (`script-src 'self'`, zero scripts ou `onclick` inline).
+  - **Rate Limiting Distribuído (Redis Opcional + Fallback em Memória):** suporta `REDIS_URL` com script Lua atômico (`INCR`/`EXPIRE`) para múltiplos workers/instâncias, com degradação graciosa para memória local.
+  - **Monitoramento e Alertas:** log rotativo `Logs/security.log` registrando falhas de login, bloqueios de rate limit, violações CSRF/CORS e acessos `403`, com alerta assíncrono opcional por e-mail (`SECURITY_ALERT_EMAIL`).
+  - **Validação de Upload (Magic Bytes):** logos enviados passam por decodificação Base64 estrita, limite de 160 KB e validação de assinatura binária real (PNG, JPEG, WebP).
   - **Recuperação de Senha via Magic Link (`/esqueci-senha` e `/redefinir-senha/<token>`)**: indicador de progresso em 3 etapas, token de uso único armazenado como hash **SHA-256** em `tokens_recuperacao_senha`, validação inline e envio assíncrono via **SMTP**.
   - Modal de **Troca de Senha** e script CLI `reset_senha.py` para redefinição emergencial pelo terminal.
 - **Gestão de Usuários e Permissões Granulares (Painel do Administrador)**:
   - CRUD completo de usuários (`@admin_required`), configuração das **8 permissões granulares** (`jsonb`), disparo de Magic Link ou redefinição manual de senha, travas de proteção do último administrador e explicação acessível em botões bloqueados.
-- **CLI via Terminal**:
+- **CLI via Terminal e CI Automatizado**:
   - Script autônomo `main.py` para geração de relatórios PDF pelo console.
+  - Suíte automatizada de 16 testes de segurança (`tests/test_security.py`) executada no GitHub Actions (`.github/workflows/ci.yml`).
 
 ---
 
@@ -74,18 +78,21 @@ Sistema corporativo completo de **Controle Orçamentário e Gestão de Despesas 
 
 ```text
 Budget_Control/
+├── .env.example                   # Modelo de variáveis de ambiente (segredos vs. configs públicas)
+├── .github/workflows/
+│   └── ci.yml                     # Pipeline CI (checagem de .env, py_compile e testes de segurança)
 ├── DB scripts/
 │   ├── add_usuarios.sql           # Migração de usuários, e-mail, permissões e tokens de recuperação
 │   ├── inserts.sql
 │   ├── migrationwithupdates.sql   # Tabelas base, constraints e triggers
 │   ├── rollbacksec.sql            # Script de reversão
-│   ├── security_hardening_rls.sql # Ativação de Row Level Security (RLS)
+│   ├── security_hardening_rls.sql # Ativação de Row Level Security (RLS) nas 11 tabelas
 │   └── teste.sql
 ├── Documentation/
 │   ├── BudgetControl_Documentacao_Sistema_v1.00.docx
 │   └── BudgetControl_Documentacao_Sistema_v1.00.pdf
-├── Exportações/                   # PDFs gerados pelo sistema
-├── Logs/                          # Arquivos de log
+├── Exportações/                   # PDFs gerados pelo sistema (ignorado no Git)
+├── Logs/                          # Logs operacionais e Logs/security.log (ignorado no Git)
 ├── markdowns/                     # Documentação técnica e de produto em Markdown
 │   ├── AI-AGENTS.md
 │   ├── ARCHITECTURE.md
@@ -96,20 +103,22 @@ Budget_Control/
 │   ├── README.md
 │   ├── TRD.md
 │   └── USER-FLOW.md
+├── tests/
+│   └── test_security.py           # Suíte automatizada de 16 testes de segurança defensiva
 └── python sections/
     ├── .env                       # Credenciais do banco e SMTP (ignorado no Git)
-    ├── config.py                  # Leitura de variáveis de ambiente (Banco, Flask e SMTP)
-    ├── database.py                # Camada de dados, SQL, usuários, tokens e identidade da empresa
+    ├── config.py                  # Leitura de variáveis de ambiente (Banco, Flask, Segurança, Redis, SMTP)
+    ├── database.py                # Camada de dados, SQL, usuários, tokens, upload seguro e identidade
     ├── gerar_documentacao.py      # Gerador automatizado de documentação (PDF e DOCX)
     ├── pdf_fonts.py               # Registro de fontes Google Sans para ReportLab
     ├── report.py                  # Geração de PDFs com ReportLab (resumido, detalhado e setores)
-    ├── app.py                     # Servidor Web, Autenticação, SMTP e API REST (Flask)
+    ├── app.py                     # Servidor Web, Autenticação, Segurança HTTP, SMTP e API REST (Flask)
     ├── main.py                    # Script CLI para terminal
     ├── reset_senha.py             # CLI para redefinição emergencial de senhas
     ├── requirements.txt           # Dependências Python
     ├── static/
     │   ├── css/                   # style.css + base/, layout/, components/, pages/auth.css
-    │   └── js/                    # app/ (10 módulos Vanilla JS) + bibliotecas locais
+    │   └── js/                    # app/ (11 módulos Vanilla JS, incluindo auth.js e empresa.js) + libs locais
     └── templates/
         ├── layouts/base.html
         ├── partials/              # header, empresa_icone, filtros, kpis, tabelas, footer
@@ -139,6 +148,7 @@ Consulte o diagrama completo e o dicionário de colunas em [`DATABASE-SCHEMA.md`
 - **Python** 3.10 ou superior
 - Instância PostgreSQL no [Supabase](https://supabase.com) (ou servidor local)
 - Dependências instaladas via `requirements.txt`
+- *(Opcional em produção multi-instância)* Redis via `REDIS_URL` para rate limiting distribuído
 
 ---
 
@@ -165,32 +175,21 @@ pip install -r requirements.txt
 ```
 
 ### 4. Configurar `.env`
-Crie o arquivo `python sections/.env`:
-```env
-# Banco de Dados (Obrigatório)
-DB_HOST=aws-1-sa-east-1.pooler.supabase.com
-DB_PORT=6543
-DB_NAME=postgres
-DB_USER=postgres.seu_projeto
-DB_PASSWORD=sua_senha_aqui
-
-# Servidor SMTP para Recuperação de Senha por E-mail (Opcional em Dev: exibe link no log)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=seu-email@gmail.com
-SMTP_PASSWORD=sua-senha-de-app
-SMTP_FROM=Controle de Despesas <seu-email@gmail.com>
-SMTP_USE_TLS=1
-SMTP_USE_SSL=0
-APP_BASE_URL=http://127.0.0.1:5000
-RESET_TOKEN_EXPIRA_MINUTOS=30
-```
+Copie [`.env.example`](../.env.example) para `.env` na raiz do projeto (ou em `python sections/.env`) e preencha os valores reais:
+- **Segredos de servidor:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` (mínimo 32 caracteres em produção), `SMTP_*`.
+- **Segurança e produção:** `FLASK_DEBUG=0`, `FORCE_HTTPS=1`, `SESSION_COOKIE_SECURE=1`, `APP_BASE_URL`, `ALLOWED_ORIGINS`, `MAX_CONTENT_LENGTH`, `SECURITY_ALERT_EMAIL`, `REDIS_URL` (opcional).
 
 ### 5. Iniciar a Aplicação Web
 ```bash
 python app.py
 ```
 Acesse no navegador: [http://127.0.0.1:5000](http://127.0.0.1:5000)
+
+### 6. Executar Testes de Segurança
+A partir da raiz do repositório:
+```bash
+python -m unittest discover -s tests -v
+```
 
 ---
 
@@ -200,7 +199,7 @@ Acesse no navegador: [http://127.0.0.1:5000](http://127.0.0.1:5000)
 |---|---|---|
 | `GET` | `/` | Dashboard principal |
 | `GET/POST` | `/login` | Autenticação de usuários |
-| `GET/POST` | `/logout` | Encerramento da sessão autenticada |
+| `POST` | `/logout` | Encerramento da sessão autenticada (protegido por CSRF) |
 | `GET/POST` | `/esqueci-senha` | Solicitação de link temporário de recuperação de senha por e-mail |
 | `GET/POST` | `/redefinir-senha/<token>` | Validação do token de uso único e cadastro da nova senha |
 | `POST` | `/api/trocar-senha` | Troca de senha pelo próprio usuário autenticado |
@@ -214,7 +213,7 @@ Acesse no navegador: [http://127.0.0.1:5000](http://127.0.0.1:5000)
 | `GET` | `/api/dados` | Dados consolidados por mês com orçamentos e gastos |
 | `GET/POST` | `/api/despesas` | Listagem filtrada e cadastro de nova despesa empresarial |
 | `PUT/DELETE` | `/api/despesas/<id>` | Edição e exclusão de despesa individual |
-| `DELETE/POST` | `/api/despesas/limpar-todas` | Limpeza de todas as despesas (`@admin_required`) |
+| `DELETE` | `/api/despesas/limpar-todas` | Limpeza de todas as despesas (`@admin_required`) |
 | `GET/POST` | `/api/setores` | Listagem e cadastro de setores |
 | `PUT/DELETE` | `/api/setores/<id>` | Edição e exclusão de setor (protegida contra vínculos) |
 | `GET/POST` | `/api/fornecedores` | Listagem e cadastro de fornecedores |
@@ -236,8 +235,9 @@ Acesse no navegador: [http://127.0.0.1:5000](http://127.0.0.1:5000)
 | Camada | Tecnologias |
 |---|---|
 | **Linguagem** | Python 3.10+ |
-| **Backend Web & Auth** | Flask, Flask-Login, Bcrypt, SMTP (`smtplib` / `ssl`) |
-| **Banco de Dados** | PostgreSQL (Supabase) via `psycopg2` (ThreadedConnectionPool) |
+| **Backend Web & Auth** | Flask, Flask-Login, Bcrypt, Gunicorn, SMTP (`smtplib` / `ssl`) |
+| **Banco de Dados & Cache/RL** | PostgreSQL (Supabase) via `psycopg2` (ThreadedConnectionPool), Redis opcional (`redis`) |
 | **Relatórios PDF & Docs** | ReportLab, python-docx |
-| **Frontend** | HTML5 semântico, CSS3 Modular (`style.css`), JavaScript Vanilla |
+| **Frontend** | HTML5 semântico, CSS3 Modular (`style.css`), JavaScript Vanilla (`addEventListener` / CSP estrita) |
 | **Alertas & Capturas** | SweetAlert2, html2canvas |
+| **Qualidade & CI** | `unittest` (`tests/test_security.py`), GitHub Actions (`.github/workflows/ci.yml`) |
