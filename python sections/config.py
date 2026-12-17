@@ -58,9 +58,49 @@ ALLOWED_ORIGINS: set[str] = {
     o.strip().rstrip("/") for o in _raw_allowed_origins.split(",") if o.strip()
 }
 
-# ── Rate Limiting Distribuído (Redis Opcional — fallback automático em memória)
+# ── Rate Limiting Distribuído (Redis -> PostgreSQL -> Memória) ───────────────
 REDIS_URL = os.getenv("REDIS_URL", "").strip()
 RATE_LIMIT_KEY_PREFIX = os.getenv("RATE_LIMIT_KEY_PREFIX", "bc:rl:").strip() or "bc:rl:"
+RATE_LIMIT_PG_FALLBACK = os.getenv("RATE_LIMIT_PG_FALLBACK", "1").strip().lower() in ("1", "true", "yes")
+RL_LOGIN_IP_MAX = max(3, int(os.getenv("RL_LOGIN_IP_MAX", "10")))
+RL_LOGIN_USER_MAX = max(3, int(os.getenv("RL_LOGIN_USER_MAX", "6")))
+RL_OTP_IP_MAX = max(2, int(os.getenv("RL_OTP_IP_MAX", "5")))
+RL_OTP_USER_MAX = max(2, int(os.getenv("RL_OTP_USER_MAX", "3")))
+RL_API_GLOBAL_MAX = max(30, int(os.getenv("RL_API_GLOBAL_MAX", "120")))
+
+# ── Configurações de Supabase Auth (OTP de 6 dígitos e Sincronização) ────────
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_ANON_KEY = (
+    os.getenv("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_PUBLISHABLE_KEY") or ""
+).strip()
+SUPABASE_SERVICE_ROLE_KEY = (
+    os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_SECRET_KEY") or ""
+).strip()
+SUPABASE_AUTH_TIMEOUT = max(2.0, float(os.getenv("SUPABASE_AUTH_TIMEOUT", "10")))
+OTP_EXPIRA_MINUTOS = max(3, min(60, int(os.getenv("OTP_EXPIRA_MINUTOS", "10"))))
+OTP_RESEND_COOLDOWN_SEGUNDOS = max(15, min(300, int(os.getenv("OTP_RESEND_COOLDOWN_SEGUNDOS", "60"))))
+OTP_MAX_TENTATIVAS = max(3, min(10, int(os.getenv("OTP_MAX_TENTATIVAS", "5"))))
+OTP_RESET_SESSION_EXPIRA_MINUTOS = max(5, min(30, int(os.getenv("OTP_RESET_SESSION_EXPIRA_MINUTOS", "10"))))
+
+# ── Configurações do Google reCAPTCHA v2 Checkbox ────────────────────────────
+RECAPTCHA_SITE_KEY = os.getenv("RECAPTCHA_SITE_KEY", "").strip()
+RECAPTCHA_SECRET_KEY = os.getenv("RECAPTCHA_SECRET_KEY", "").strip()
+RECAPTCHA_VERIFY_TIMEOUT = max(2.0, float(os.getenv("RECAPTCHA_VERIFY_TIMEOUT", "5")))
+RECAPTCHA_VERIFY_HOSTNAME = os.getenv(
+    "RECAPTCHA_VERIFY_HOSTNAME",
+    "0" if FLASK_DEBUG else "1",
+).strip().lower() in ("1", "true", "yes")
+
+_recaptcha_enabled_raw = (os.getenv("RECAPTCHA_ENABLED") or "").strip().lower()
+if _recaptcha_enabled_raw in ("1", "true", "yes"):
+    if not FLASK_DEBUG and (not RECAPTCHA_SITE_KEY or not RECAPTCHA_SECRET_KEY):
+        print("[ERRO FATAL] RECAPTCHA_ENABLED=1 exige RECAPTCHA_SITE_KEY e RECAPTCHA_SECRET_KEY em produção.")
+        sys.exit(1)
+    RECAPTCHA_ENABLED = bool(RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET_KEY)
+elif _recaptcha_enabled_raw in ("0", "false", "no"):
+    RECAPTCHA_ENABLED = False
+else:
+    RECAPTCHA_ENABLED = bool(RECAPTCHA_SITE_KEY and RECAPTCHA_SECRET_KEY)
 
 # ── Configurações de E-mail (SMTP), Alertas e Recuperação de Senha ───────────
 SMTP_HOST     = os.getenv("SMTP_HOST", "").strip()

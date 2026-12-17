@@ -2,6 +2,12 @@
 
 {% block title %}{{ empresa_config.nome_empresa }} — Login{% endblock %}
 
+{% block head_scripts %}
+  {% if recaptcha_habilitado %}
+  <script src="https://www.google.com/recaptcha/api.js?hl=pt-BR" async defer></script>
+  {% endif %}
+{% endblock %}
+
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/auth.css') }}" />
 {% endblock %}
@@ -21,7 +27,7 @@
       </div>
     </div>
 
-    <!-- Mensagem de sucesso (pós-redefinição de senha) -->
+    <!-- Mensagem de sucesso (pós-redefinição de senha ou confirmação) -->
     {% if sucesso %}
     <div class="login-sucesso" id="msg-sucesso">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -39,7 +45,7 @@
            stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
       </svg>
-      {{ erro }}
+      <span>{{ erro }}</span>
     </div>
     {% endif %}
 
@@ -55,6 +61,7 @@
             name="username"
             placeholder="Digite seu usuário"
             autocomplete="username"
+            value="{{ username_prev | default('') }}"
             required
             autofocus
           />
@@ -93,6 +100,13 @@
           </button>
         </div>
       </div>
+
+      {% if recaptcha_habilitado %}
+      <div class="login-form-grupo recaptcha-grupo">
+        <div class="g-recaptcha" data-sitekey="{{ recaptcha_site_key }}"></div>
+        <span class="campo-erro-msg recaptcha-erro-msg" id="recaptcha-erro" role="alert" hidden></span>
+      </div>
+      {% endif %}
 
       <button type="submit" class="btn-login" id="btn-login">Entrar</button>
     </form>

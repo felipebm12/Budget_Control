@@ -177,7 +177,9 @@ pip install -r requirements.txt
 ### 4. Configurar `.env`
 Copie [`.env.example`](../.env.example) para `.env` na raiz do projeto (ou em `python sections/.env`) e preencha os valores reais:
 - **Segredos de servidor:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` (mínimo 32 caracteres em produção), `SMTP_*`.
-- **Segurança e produção:** `FLASK_DEBUG=0`, `FORCE_HTTPS=1`, `SESSION_COOKIE_SECURE=1`, `APP_BASE_URL`, `ALLOWED_ORIGINS`, `MAX_CONTENT_LENGTH`, `SECURITY_ALERT_EMAIL`, `REDIS_URL` (opcional).
+- **Supabase Auth (OTP de 6 dígitos):** `SUPABASE_URL`, `SUPABASE_ANON_KEY` (ou `SUPABASE_PUBLISHABLE_KEY`), `SUPABASE_SERVICE_ROLE_KEY` (ou `SUPABASE_SECRET_KEY`).
+- **Google reCAPTCHA v2 Checkbox:** `RECAPTCHA_ENABLED`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`.
+- **Segurança e produção:** `FLASK_DEBUG=0`, `FORCE_HTTPS=1`, `SESSION_COOKIE_SECURE=1`, `APP_BASE_URL`, `ALLOWED_ORIGINS`, `MAX_CONTENT_LENGTH`, `SECURITY_ALERT_EMAIL`, `REDIS_URL` (opcional), `RATE_LIMIT_PG_FALLBACK=1`.
 
 ### 5. Iniciar a Aplicação Web
 ```bash
@@ -198,18 +200,27 @@ python -m unittest discover -s tests -v
 | Método | Rota | Descrição |
 |---|---|---|
 | `GET` | `/` | Dashboard principal |
-| `GET/POST` | `/login` | Autenticação de usuários |
+| `GET/POST` | `/login` | Autenticação com Google reCAPTCHA v2, rate limit persistente e lockout progressivo |
+| `GET/POST` | `/confirmar-cadastro` | Confirmação de e-mail via OTP de 6 dígitos no primeiro acesso de novos usuários |
+| `POST` | `/confirmar-cadastro/reenviar` | Reenvio de código OTP de confirmação inicial (cooldown 60s) |
 | `POST` | `/logout` | Encerramento da sessão autenticada (protegido por CSRF) |
-| `GET/POST` | `/esqueci-senha` | Solicitação de link temporário de recuperação de senha por e-mail |
-| `GET/POST` | `/redefinir-senha/<token>` | Validação do token de uso único e cadastro da nova senha |
+| `GET/POST` | `/esqueci-senha` | Etapa 1: solicitação de código OTP de 6 dígitos (Supabase Auth + reCAPTCHA v2) |
+| `GET/POST` | `/esqueci-senha/verificar` | Etapa 2: validação do código OTP de 6 dígitos |
+| `POST` | `/esqueci-senha/reenviar` | Reenvio de código OTP de recuperação (cooldown 60s) |
+| `GET/POST` | `/esqueci-senha/nova-senha` | Etapa 3: cadastro da nova senha após validação OTP |
+| `GET/POST` | `/redefinir-senha/<token>` | Rota legada (redireciona para `/esqueci-senha`) |
 | `POST` | `/api/trocar-senha` | Troca de senha pelo próprio usuário autenticado |
+| `GET` | `/api/minha-conta` | Consulta dos dados da própria conta (e-mail e telefone) |
+| `POST` | `/api/minha-conta/email/solicitar` | Solicitação de troca de e-mail com senha atual e envio de OTP ao novo e-mail |
+| `POST` | `/api/minha-conta/email/confirmar` | Confirmação da troca de e-mail mediante código OTP de 6 dígitos |
+| `PUT` | `/api/minha-conta/telefone` | Atualização do telefone do próprio usuário (com senha atual e aviso de segurança) |
 | `GET` | `/api/configuracao-empresa` | Retorna nome e ícone configurados da empresa |
 | `PUT/DELETE` | `/api/configuracao-empresa` | Atualiza ou restaura a identidade da empresa (`@admin_required`) |
 | `GET/POST` | `/api/usuarios` | Listagem e cadastro de usuários com e-mail obrigatório (`@admin_required`) |
 | `PUT/DELETE` | `/api/usuarios/<id>` | Edição de dados/e-mail/status e exclusão de usuário (`@admin_required`) |
 | `PUT` | `/api/usuarios/<id>/permissoes` | Atualização de permissões granulares de um usuário (`@admin_required`) |
 | `PUT` | `/api/usuarios/<id>/senha` | Redefinição manual de senha pelo administrador (`@admin_required`) |
-| `POST` | `/api/usuarios/<id>/enviar-link-reset` | Disparo de Magic Link de redefinição para o e-mail do usuário (`@admin_required`) |
+| `POST` | `/api/usuarios/<id>/enviar-otp-reset` | Disparo de código OTP de 6 dígitos via Supabase Auth (`@admin_required`) |
 | `GET` | `/api/dados` | Dados consolidados por mês com orçamentos e gastos |
 | `GET/POST` | `/api/despesas` | Listagem filtrada e cadastro de nova despesa empresarial |
 | `PUT/DELETE` | `/api/despesas/<id>` | Edição e exclusão de despesa individual |
@@ -235,9 +246,9 @@ python -m unittest discover -s tests -v
 | Camada | Tecnologias |
 |---|---|
 | **Linguagem** | Python 3.10+ |
-| **Backend Web & Auth** | Flask, Flask-Login, Bcrypt, Gunicorn, SMTP (`smtplib` / `ssl`) |
-| **Banco de Dados & Cache/RL** | PostgreSQL (Supabase) via `psycopg2` (ThreadedConnectionPool), Redis opcional (`redis`) |
+| **Backend Web & Auth** | Flask, Flask-Login, Bcrypt, Gunicorn, Supabase Auth REST API (OTP), Google reCAPTCHA v2, SMTP (`smtplib` / `ssl`) |
+| **Banco de Dados & Cache/RL** | PostgreSQL (Supabase) via `psycopg2` (ThreadedConnectionPool + `rate_limits`), Redis opcional (`redis`) |
 | **Relatórios PDF & Docs** | ReportLab, python-docx |
 | **Frontend** | HTML5 semântico, CSS3 Modular (`style.css`), JavaScript Vanilla (`addEventListener` / CSP estrita) |
 | **Alertas & Capturas** | SweetAlert2, html2canvas |
-| **Qualidade & CI** | `unittest` (`tests/test_security.py`), GitHub Actions (`.github/workflows/ci.yml`) |
+| **Qualidade & CI** | `unittest` (`tests/test_security.py` — 21 testes), GitHub Actions (`.github/workflows/ci.yml`) |

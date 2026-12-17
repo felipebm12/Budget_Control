@@ -11,11 +11,14 @@
 ```mermaid
 flowchart TD
     Start(["Acesso ao Sistema"]) --> AuthCheck{"Sessão ativa?"}
-    AuthCheck -- "Não" --> Login["Tela de Login (/login)"]
-    Login --> Forgot["Esqueci minha senha (/esqueci-senha)"]
-    Forgot --> Reset["Redefinir Senha (/redefinir-senha/token)"]
+    AuthCheck -- "Não" --> Login["Tela de Login (/login + reCAPTCHA v2)"]
+    Login --> Forgot["Esqueci minha senha (/esqueci-senha + reCAPTCHA v2)"]
+    Forgot --> VerifyOtp["Validar Código OTP 6 dígitos (/esqueci-senha/verificar)"]
+    VerifyOtp --> Reset["Criar Nova Senha (/esqueci-senha/nova-senha)"]
     Reset --> Login
-    Login -- "Credenciais válidas" --> Dashboard["Dashboard Principal (/)"]
+    Login -- "Primeiro acesso (email_confirmado=false)" --> ConfirmSignup["Confirmar E-mail via OTP (/confirmar-cadastro)"]
+    ConfirmSignup --> Dashboard["Dashboard Principal (/)"]
+    Login -- "Credenciais válidas" --> Dashboard
     AuthCheck -- "Sim" --> Dashboard
 
     Dashboard --> Visoes["Alternar Visão: Resumida ↔ Detalhada"]
@@ -26,6 +29,7 @@ flowchart TD
     Menu --> Cadastros["Modais de Cadastros: Setores, Fornecedores, Categorias"]
     Menu --> OrcSetor["Modal: Orçamento por Setor (Grade 12 Meses + Resumo Anual)"]
     Menu --> Exportar["Exportações: PDF, CSV e PNG"]
+    Menu --> MinhaConta["Modal: Minha Conta (E-mail OTP e Telefone)"]
     Menu --> TrocarSenha["Modal: Trocar Minha Senha"]
     Menu --> AdminUsers["Modal: Gestão de Usuários (Somente Admin)"]
     Menu --> Identidade["Modal: Identidade da Empresa (Somente Admin)"]
@@ -35,58 +39,70 @@ flowchart TD
 
 ---
 
-## 2. Jornada 1 — Autenticação e Sessão
+## 2. Jornada 1 — Autenticação, reCAPTCHA v2 e Primeiro Acesso
 
 ```mermaid
 sequenceDiagram
     actor U as Usuário
     participant B as Navegador
     participant A as Flask (app.py)
+    participant G as Google reCAPTCHA v2
     participant D as PostgreSQL (database.py)
+    participant S as Supabase Auth
 
     U->>B: Acessa / ou /login
     B->>A: GET /login
     A->>D: Pré-aquecimento assíncrono do pool TLS
-    A-->>B: Renderiza login.html com logo/nome da empresa e _csrf_token
-    U->>B: Preenche usuário e senha (validação inline) e envia
-    B->>A: POST /login (username, password, _csrf_token)
-    A->>A: Valida CSRF + Rate Limit (10/min IP, 6/min user)
+    A-->>B: Renderiza login.html com logo/nome da empresa, _csrf_token e reCAPTCHA v2
+    U->>B: Preenche usuário, senha, marca reCAPTCHA e envia
+    B->>A: POST /login (username, senha, _csrf_token, g-recaptcha-response)
+    A->>A: Valida CSRF + Lockout Progressivo + Rate Limit (Redis/PG/Memória)
+    A->>G: POST /recaptcha/api/siteverify (fail-closed + hostname)
+    G-->>A: success=true
     A->>D: Busca usuário e verifica hash bcrypt (cost 12)
     alt Credenciais inválidas ou conta inativa
+        A->>A: Registra falha no lockout progressivo (6 -> 2m, 10 -> 15m, 15+ -> 60m)
         A-->>B: Mensagem genérica (sem vazar existência da conta)
-    else Credenciais válidas
+    else Novo usuário (email_confirmado=false)
+        A->>S: Dispara código OTP de 6 dígitos para o e-mail
+        A-->>B: Redireciona para /confirmar-cadastro (sem criar sessão)
+        U->>B: Informa os 6 dígitos -> POST /confirmar-cadastro
+        A->>S: Verifica OTP -> marca email_confirmado=true e cria sessão
+    else Credenciais válidas e e-mail confirmado
         A->>D: Atualiza ultimo_acesso (assíncrono)
         A-->>B: Cria cookie HttpOnly/SameSite=Lax (8h) e redireciona para /
     end
 ```
 
 **Regras de UX e Segurança:**
-- A tela de login exibe a logo, o nome da empresa configurada e a legenda *"Gestão empresarial de despesas"*, mantendo apenas o link **"Esqueceu a senha?"** junto ao campo de senha.
-- Campos vazios exibem erro explicativo inline abaixo do respectivo campo.
+- A tela de login exibe a logo, o nome da empresa configurada, o widget **Google reCAPTCHA v2 ("Não sou um robô")** quando habilitado e o link **"Esqueceu a senha?"**.
+- Campos vazios ou reCAPTCHA não marcado exibem erro explicativo inline antes da submissão.
 - Se o usuário acessou uma URL protegida antes do login, o parâmetro `next` é validado contra *Open Redirect*.
-- Ao exceder o limite de tentativas, o sistema exibe alerta de bloqueio temporário (HTTP `429`).
+- Ao exceder o limite de tentativas ou acionar lockout progressivo, o sistema retorna HTTP `429` com `Retry-After` e tempo restante amigável.
 - Alterações de permissões, status ou senha incrementam `session_version` e desconectam sessões antigas automaticamente.
 
 ---
 
-## 3. Jornada 2 — Recuperação de Senha (Magic Link) e Troca de Senha
+## 3. Jornada 2 — Recuperação de Senha via OTP (Supabase), Minha Conta e Troca de Senha
 
-### 3.1 Recuperação via `/esqueci-senha` (Fluxo em 3 Etapas)
-O fluxo exibe indicador de progresso (**Etapa 1 de 3**: *Solicitar link* -> **Etapa 2 de 3**: *Abrir e-mail* -> **Etapa 3 de 3**: *Nova senha*):
+### 3.1 Recuperação via `/esqueci-senha` (Fluxo OTP em 3 Etapas)
+O fluxo exibe indicador de progresso (**Etapa 1 de 3**: *Solicitar código* -> **Etapa 2 de 3**: *Validar OTP* -> **Etapa 3 de 3**: *Nova senha*):
 1. Na tela de login, o usuário clica em **"Esqueceu a senha?"**.
-2. Informa seu **usuário ou e-mail** cadastrado e envia o formulário (com validação inline).
-3. O sistema aplica rate limit (`5` tentativas / `5 min`), invalida tokens anteriores pendentes, gera um token criptográfico de 256 bits e grava apenas seu hash **SHA-256** em `tokens_recuperacao_senha` (validade padrão: **30 minutos**).
-4. O e-mail com o link é enviado de forma assíncrona via SMTP (em ambiente dev sem SMTP configurado, o link aparece no log do servidor) e a tela avança para a Etapa 2 com **mensagem genérica de confirmação** anti-enumeração.
-5. Ao clicar no link `/redefinir-senha/<token>` (Etapa 3):
-   - Se o token for inválido, expirado ou já utilizado -> tela informa indisponibilidade e orienta nova solicitação.
-   - Se válido -> usuário informa e confirma a nova senha (mínimo **8 caracteres**, com validação inline em tempo real).
-   - Ao salvar, o token é marcado como usado (`usado_em = now()`), a senha é atualizada em `bcrypt`, `session_version` é incrementado e o usuário é redirecionado ao `/login`.
+2. Informa seu **usuário ou e-mail** cadastrado, marca o **Google reCAPTCHA v2** e envia o formulário.
+3. O sistema aplica rate limit persistente (`5/15min` por IP, `3/15min` por conta), solicita ao **Supabase Auth** o envio do código OTP de 6 dígitos (validade padrão: **10 minutos**) e grava o controle do desafio em `verificacoes_conta_otp` (sem armazenar o código em texto puro). Contas inexistentes seguem o mesmo redirecionamento (anti-enumeração + anti-timing).
+4. Na Etapa 2 (`/esqueci-senha/verificar`), o usuário digita ou cola os **6 dígitos** (com botão *Reenviar código* protegido por cooldown de 60s). Após **5 erros**, o código é invalidado automaticamente.
+5. Na Etapa 3 (`/esqueci-senha/nova-senha`), após validação do OTP junto ao Supabase Auth, o usuário define e confirma a nova senha (mínimo **8 caracteres**). Ao salvar, o desafio é consumido atomicamente (`FOR UPDATE`), `senha_hash` é atualizada em `bcrypt` (cost 12), `session_version` é incrementado, um aviso de segurança (*Sua senha foi alterada*) é enviado por e-mail e o usuário retorna para `/login?reset=1`.
 
-### 3.2 Troca de Senha Autenticada
+### 3.2 Modal Minha Conta (Alteração de E-mail via OTP e Telefone)
+1. No menu do sistema, o usuário autenticado abre o modal **Minha Conta**.
+2. **Alterar E-mail:** informa o *Novo E-mail* e a *Senha Atual* (`POST /api/minha-conta/email/solicitar`), recebe o código OTP de 6 dígitos no novo endereço via Supabase Auth e confirma em `POST /api/minha-conta/email/confirmar` para atualizar `public.usuarios` e sincronizar `auth.users`.
+3. **Alterar Telefone:** informa o *Novo Telefone* (normalizado para E.164 `+55...`) e a *Senha Atual* (`PUT /api/minha-conta/telefone`); após salvar, um aviso de segurança (*Seu número de telefone foi alterado*) é disparado para o e-mail da conta.
+
+### 3.3 Troca de Senha Autenticada
 1. No menu do sistema, o usuário abre o modal **Trocar Senha**.
 2. Informa *Senha Atual*, *Nova Senha* (`>= 8` caracteres) e *Confirmação* (validação inline junto aos campos).
-3. O frontend envia `POST /api/trocar-senha` com `X-CSRF-Token`.
-4. Em caso de sucesso, a sessão é renovada com o novo `session_version`.
+3. O frontend envia `POST /api/trocar-senha` com `X-CSRF-Token` (protegido por rate limit persistente).
+4. Em caso de sucesso, a sessão é renovada com o novo `session_version` e o aviso de segurança é enviado por e-mail.
 
 ---
 

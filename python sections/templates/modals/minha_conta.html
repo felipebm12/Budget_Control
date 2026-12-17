@@ -1,0 +1,100 @@
+{% if current_user.is_authenticated %}
+<!-- ── Modal: Minha Conta (Alteração de E-mail via OTP e Telefone) ─────── -->
+<div class="modal-backdrop" id="modal-minha-conta">
+  <div class="modal-card" style="max-width: 580px;">
+    <div class="modal-header">
+      <h3>Minha Conta</h3>
+      <button type="button" class="btn-fechar" data-fechar="modal-minha-conta" aria-label="Fechar modal">&times;</button>
+    </div>
+
+    <div class="modal-body" style="display:flex; flex-direction:column; gap:1.25rem;">
+      <!-- Resumo da conta atual -->
+      <div style="padding:0.8rem 1rem; background:var(--cinza-50); border:1px solid var(--cinza-200); border-radius:10px; font-size:0.84rem; color:var(--cinza-700);">
+        <div style="font-weight:700; color:var(--cinza-800);" id="conta-resumo-nome">{{ current_user.nome_completo }}</div>
+        <div style="margin-top:0.2rem; display:flex; flex-wrap:wrap; gap:0.75rem; color:var(--cinza-600);">
+          <span>Usuário: <code id="conta-resumo-username">@{{ current_user.username }}</code></span>
+          <span>E-mail atual: <strong id="conta-resumo-email">{{ current_user.email or 'Não informado' }}</strong></span>
+          <span>Telefone atual: <strong id="conta-resumo-telefone">{{ current_user.telefone or 'Não informado' }}</strong></span>
+        </div>
+      </div>
+
+      <!-- Seção 1: Alterar E-mail (com verificação OTP de 6 dígitos) -->
+      <section aria-labelledby="titulo-sec-email" style="border:1px solid var(--cinza-200); border-radius:10px; padding:1rem;">
+        <h4 id="titulo-sec-email" style="margin:0 0 0.35rem 0; font-size:0.94rem; color:var(--cinza-800);">Alterar Endereço de E-mail</h4>
+        <p style="margin:0 0 0.85rem 0; font-size:0.8rem; color:var(--cinza-500); line-height:1.45;">
+          Por segurança, informe sua senha atual e confirme o código de 6 dígitos enviado ao novo e-mail.
+        </p>
+
+        <form id="form-conta-solicitar-email" novalidate style="display:flex; flex-direction:column; gap:0.75rem;">
+          <div class="form-group" style="margin:0;">
+            <label for="conta-novo-email">Novo E-mail *</label>
+            <input type="email" id="conta-novo-email" class="form-control" placeholder="novo.email@empresa.com" autocomplete="email" required />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="conta-email-senha-atual">Senha Atual *</label>
+            <input type="password" id="conta-email-senha-atual" class="form-control" placeholder="Confirme sua senha atual" autocomplete="current-password" required />
+          </div>
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-primario" id="btn-conta-enviar-otp-email">
+              Enviar Código de Verificação
+            </button>
+          </div>
+        </form>
+
+        <form id="form-conta-confirmar-email" novalidate hidden style="margin-top:0.9rem; padding-top:0.9rem; border-top:1px dashed var(--cinza-200); display:flex; flex-direction:column; gap:0.75rem;">
+          <div style="font-size:0.8rem; color:var(--cinza-600);">
+            Código enviado para <strong id="conta-email-pendente-lbl"></strong>. Digite os 6 dígitos abaixo:
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="conta-codigo-otp-email">Código OTP (6 dígitos) *</label>
+            <input
+              type="text"
+              id="conta-codigo-otp-email"
+              class="form-control"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="000000"
+              autocomplete="one-time-code"
+              style="letter-spacing:0.35em; font-weight:700; text-align:center; font-variant-numeric:tabular-nums;"
+              required
+            />
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:0.5rem;">
+            <button type="submit" class="btn btn-primario" id="btn-conta-confirmar-otp-email">
+              Confirmar Novo E-mail
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Seção 2: Alterar Número de Telefone -->
+      <section aria-labelledby="titulo-sec-telefone" style="border:1px solid var(--cinza-200); border-radius:10px; padding:1rem;">
+        <h4 id="titulo-sec-telefone" style="margin:0 0 0.35rem 0; font-size:0.94rem; color:var(--cinza-800);">Alterar Número de Telefone</h4>
+        <p style="margin:0 0 0.85rem 0; font-size:0.8rem; color:var(--cinza-500); line-height:1.45;">
+          Informe o número com DDD (ex.: (11) 99999-9999 ou +5511999999999). Enviaremos um aviso de segurança ao seu e-mail após a alteração.
+        </p>
+
+        <form id="form-conta-telefone" novalidate style="display:flex; flex-direction:column; gap:0.75rem;">
+          <div class="form-group" style="margin:0;">
+            <label for="conta-novo-telefone">Novo Telefone (deixe vazio para remover)</label>
+            <input type="tel" id="conta-novo-telefone" class="form-control" placeholder="(11) 99999-9999" autocomplete="tel" />
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label for="conta-tel-senha-atual">Senha Atual *</label>
+            <input type="password" id="conta-tel-senha-atual" class="form-control" placeholder="Confirme sua senha atual" autocomplete="current-password" required />
+          </div>
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="submit" class="btn btn-primario" id="btn-conta-salvar-telefone">
+              Salvar Telefone
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-footer">
+      <button type="button" class="btn btn-outline" data-fechar="modal-minha-conta">Fechar</button>
+    </div>
+  </div>
+</div>
+{% endif %}

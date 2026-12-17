@@ -32,6 +32,7 @@
   {% include "modals/orcamento_setor.html" %}
   {% include "modals/gerir_usuarios.html" %}
   {% include "modals/identidade_empresa.html" %}
+  {% include "modals/minha_conta.html" %}
 {% endblock %}
 
 {% block scripts %}
@@ -52,5 +53,6 @@
   <script src="{{ url_for('static', filename='js/app/orcamento.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/usuarios.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/empresa.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app/conta.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app/init.js') }}"></script>
 {% endblock %}

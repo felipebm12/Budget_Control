@@ -1,6 +1,18 @@
 {% extends "layouts/base.html" %}
 
-{% block title %}Recuperação de Senha — {{ empresa_config.nome_empresa }}{% endblock %}
+{% block title %}
+  {% if modo == 'confirmar_cadastro' %}
+    Confirmar E-mail — {{ empresa_config.nome_empresa }}
+  {% else %}
+    Recuperação de Senha — {{ empresa_config.nome_empresa }}
+  {% endif %}
+{% endblock %}
+
+{% block head_scripts %}
+  {% if recaptcha_habilitado and modo == 'solicitar' %}
+  <script src="https://www.google.com/recaptcha/api.js?hl=pt-BR" async defer></script>
+  {% endif %}
+{% endblock %}
 
 {% block styles %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/pages/auth.css') }}" />
@@ -20,10 +32,14 @@
       </div>
       <div class="login-brand-texto">
         <h1>
-          {% if modo == 'redefinir' %}
+          {% if modo == 'confirmar_cadastro' %}
+            Confirmar E-mail
+          {% elif modo == 'verificar' %}
+            Validar Código OTP
+          {% elif modo == 'redefinir' %}
             Criar Nova Senha
           {% elif modo == 'invalido' %}
-            Link Indisponível
+            Sessão Expirada
           {% else %}
             Recuperar Senha
           {% endif %}
@@ -32,18 +48,18 @@
       </div>
     </div>
 
-    {% if modo != 'invalido' %}
-      {% set etapa_atual = 3 if modo == 'redefinir' else (2 if sucesso else 1) %}
+    {% if modo in ('solicitar', 'verificar', 'redefinir') %}
+      {% set etapa_atual = 3 if modo == 'redefinir' else (2 if modo == 'verificar' else 1) %}
       <nav class="auth-stepper" aria-label="Progresso da recuperação de senha">
         <div class="auth-stepper-meta">Etapa {{ etapa_atual }} de 3</div>
         <ol class="auth-stepper-lista">
           <li class="auth-step {% if etapa_atual > 1 %}concluida{% elif etapa_atual == 1 %}ativa{% endif %}" {% if etapa_atual == 1 %}aria-current="step"{% endif %}>
             <span class="auth-step-num">{% if etapa_atual > 1 %}✓{% else %}1{% endif %}</span>
-            <span class="auth-step-label">Solicitar link</span>
+            <span class="auth-step-label">Solicitar código</span>
           </li>
           <li class="auth-step {% if etapa_atual > 2 %}concluida{% elif etapa_atual == 2 %}ativa{% endif %}" {% if etapa_atual == 2 %}aria-current="step"{% endif %}>
             <span class="auth-step-num">{% if etapa_atual > 2 %}✓{% else %}2{% endif %}</span>
-            <span class="auth-step-label">Abrir e-mail</span>
+            <span class="auth-step-label">Validar OTP</span>
           </li>
           <li class="auth-step {% if etapa_atual == 3 %}ativa{% endif %}" {% if etapa_atual == 3 %}aria-current="step"{% endif %}>
             <span class="auth-step-num">3</span>
@@ -54,7 +70,7 @@
     {% endif %}
 
     {% if erro %}
-    <div class="login-erro">
+    <div class="login-erro" role="alert">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
            stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
@@ -76,7 +92,7 @@
     {% if modo == 'solicitar' %}
       <p class="reset-descricao">
         Informe seu <strong>e-mail cadastrado</strong> ou <strong>nome de usuário</strong>.
-        Enviaremos um link temporário de uso único (válido por {{ expira_minutos | default(30) }} minutos) para redefinir sua senha.
+        Enviaremos um <strong>código de verificação de 6 dígitos</strong> (válido por {{ expira_minutos | default(10) }} minutos) para redefinir sua senha.
       </p>
 
       <form method="POST" action="{{ url_for('esqueci_senha') }}" id="form-solicitar" novalidate>
@@ -95,7 +111,74 @@
             />
           </div>
         </div>
-        <button type="submit" class="btn-login" id="btn-submit-reset">Enviar Link de Recuperação</button>
+
+        {% if recaptcha_habilitado %}
+        <div class="login-form-grupo recaptcha-grupo">
+          <div class="g-recaptcha" data-sitekey="{{ recaptcha_site_key }}"></div>
+          <span class="campo-erro-msg recaptcha-erro-msg" id="recaptcha-erro" role="alert" hidden></span>
+        </div>
+        {% endif %}
+
+        <button type="submit" class="btn-login" id="btn-submit-reset">Enviar Código de 6 Dígitos</button>
+      </form>
+
+    {% elif modo in ('verificar', 'confirmar_cadastro') %}
+      <p class="reset-descricao">
+        {% if modo == 'confirmar_cadastro' %}
+          Para concluir seu primeiro acesso, informe o <strong>código de 6 dígitos</strong> enviado para <strong>{{ email_mascarado | default('seu e-mail cadastrado') }}</strong>.
+        {% else %}
+          Digite o <strong>código de 6 dígitos</strong> enviado para <strong>{{ email_mascarado | default('seu e-mail cadastrado') }}</strong> (válido por {{ expira_minutos | default(10) }} minutos).
+        {% endif %}
+      </p>
+
+      <form
+        method="POST"
+        action="{{ url_for('confirmar_cadastro') if modo == 'confirmar_cadastro' else url_for('esqueci_senha_verificar') }}"
+        id="form-verificar-otp"
+        novalidate
+      >
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" id="codigo_otp" name="codigo_otp" value="" />
+
+        <div class="login-form-grupo">
+          <label for="otp-digit-1">Código de Verificação (6 dígitos)</label>
+          <div class="otp-inputs" id="otp-inputs" role="group" aria-label="Código numérico de 6 dígitos">
+            <input type="text" id="otp-digit-1" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Dígito 1 de 6" autofocus />
+            <input type="text" id="otp-digit-2" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Dígito 2 de 6" />
+            <input type="text" id="otp-digit-3" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Dígito 3 de 6" />
+            <input type="text" id="otp-digit-4" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Dígito 4 de 6" />
+            <input type="text" id="otp-digit-5" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Dígito 5 de 6" />
+            <input type="text" id="otp-digit-6" class="otp-digit" inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Dígito 6 de 6" />
+          </div>
+          <span class="campo-erro-msg" id="otp-erro-inline" role="alert" hidden></span>
+        </div>
+
+        <button type="submit" class="btn-login" id="btn-submit-otp">
+          {{ 'Confirmar e Entrar' if modo == 'confirmar_cadastro' else 'Verificar Código' }}
+        </button>
+      </form>
+
+      <form
+        method="POST"
+        action="{{ url_for('confirmar_cadastro_reenviar') if modo == 'confirmar_cadastro' else url_for('esqueci_senha_reenviar') }}"
+        id="form-reenviar-otp"
+        class="otp-resend-row"
+      >
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <span class="otp-resend-texto">Não recebeu o código?</span>
+        <button
+          type="submit"
+          class="btn-link-reenviar"
+          id="btn-reenviar-otp"
+          data-cooldown-restante="{{ cooldown_restante | default(0) }}"
+          {% if (cooldown_restante | default(0)) > 0 %}disabled{% endif %}
+        >
+          {% if (cooldown_restante | default(0)) > 0 %}
+            Reenviar em {{ cooldown_restante }}s
+          {% else %}
+            Reenviar código
+          {% endif %}
+        </button>
       </form>
 
     {% elif modo == 'redefinir' %}
@@ -105,7 +188,7 @@
       </div>
       {% endif %}
 
-      <form method="POST" action="{{ url_for('redefinir_senha_token', token=token) }}" id="form-redefinir" novalidate>
+      <form method="POST" action="{{ url_for('esqueci_senha_nova_senha') }}" id="form-redefinir" novalidate>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
           <label for="nova_senha">Nova Senha (mínimo 8 caracteres)</label>
@@ -143,9 +226,9 @@
 
     {% else %}
       <p class="reset-descricao">
-        Por motivos de segurança, os links de redefinição de senha possuem tempo limitado de validade e só podem ser utilizados uma única vez.
+        Por motivos de segurança, os códigos de verificação possuem validade limitada e só podem ser utilizados uma única vez.
       </p>
-      <a href="{{ url_for('esqueci_senha') }}" class="btn-login">Solicitar Novo Link</a>
+      <a href="{{ url_for('esqueci_senha') }}" class="btn-login">Solicitar Novo Código</a>
     {% endif %}
 
     <div class="login-footer">

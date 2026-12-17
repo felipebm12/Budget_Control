@@ -243,13 +243,16 @@ Contas de acesso à aplicação web e suas permissões granulares.
 | `ativo` | `boolean` | Não | `DEFAULT true` |
 | `permissoes` | `jsonb` | Não | `DEFAULT '{}'::jsonb` — mapa booleano das 8 permissões granulares |
 | `session_version` | `integer` | Não | `DEFAULT 1` — incrementado em troca/reset de senha ou alteração de perfil/permissões |
+| `telefone` | `text` | Sim | Telefone normalizado em E.164 (`+55...`), editável pelo próprio usuário em Minha Conta |
+| `email_confirmado` | `boolean` | Não | `DEFAULT true` (legado); novos usuários nascem `false` e confirmam via OTP no primeiro login |
+| `supabase_auth_id` | `text` | Sim | UUID vinculado em `auth.users` do Supabase Auth (`idx_usuarios_supabase_auth_id`) |
 | `criado_em` | `timestamptz` | Não | `DEFAULT now()` |
 | `ultimo_acesso` | `timestamptz` | Sim | Atualizado de forma assíncrona no login |
 
 ---
 
-### 2.9 `tokens_recuperacao_senha`
-Tokens temporários de uso único para recuperação de senha (*Magic Link*).
+### 2.9 `tokens_recuperacao_senha` *(Legado)*
+Tabela legada mantida por retrocompatibilidade (o fluxo ativo passou a usar `verificacoes_conta_otp` + Supabase Auth).
 
 | Coluna | Tipo | Nulo | Restrições / Observações |
 |---|---|---|---|
@@ -265,7 +268,47 @@ Tokens temporários de uso único para recuperação de senha (*Magic Link*).
 
 ---
 
-### 2.10 `configuracoes_empresa`
+### 2.10 `verificacoes_conta_otp`
+Controla desafios de verificação OTP de 6 dígitos integrados ao Supabase Auth (`reset_senha`, `confirmar_cadastro`, `troca_email`), sem armazenar o código OTP em texto puro. Criada por `DB scripts/migration_otp_conta_ratelimit.sql` e garantida idempotentemente em `database.py`.
+
+| Coluna | Tipo | Nulo | Restrições / Observações |
+|---|---|---|---|
+| `id` | `bigint` (`IDENTITY`) | Não | `PK` |
+| `challenge_hash` | `text` | Não | `UNIQUE` — hash SHA-256 do ID opaco salvo na sessão Flask |
+| `usuario_id` | `integer` | Não | `FK -> usuarios(id) ON DELETE CASCADE` |
+| `tipo` | `text` | Não | `CHECK (tipo IN ('reset_senha', 'confirmar_cadastro', 'troca_email'))` |
+| `email_destino` | `text` | Não | E-mail de destino do código OTP |
+| `otp_dev_hash` | `text` | Sim | Hash HMAC-SHA256 usado exclusivamente no fallback local (`FLASK_DEBUG=1`) |
+| `tentativas` | `integer` | Não | `DEFAULT 0`, `CHECK (tentativas >= 0)` |
+| `max_tentativas` | `integer` | Não | `DEFAULT 5`, `CHECK (max_tentativas >= 1)` — invalida o desafio ao atingir o limite |
+| `expira_em` | `timestamptz` | Não | Expiração padrão: `now() + 10 min` |
+| `verificado_em` | `timestamptz` | Sim | Timestamp da verificação bem-sucedida do OTP |
+| `reset_token_hash` | `text` | Sim | `UNIQUE` — hash SHA-256 do token curto liberado para a etapa 3 de nova senha |
+| `reset_expira_em` | `timestamptz` | Sim | Validade da etapa 3 de redefinição de senha |
+| `usado_em` | `timestamptz` | Sim | Preenchido no consumo único ou bloqueio por tentativas |
+| `ip_solicitante` | `text` | Sim | IP registrado na solicitação |
+| `criado_em` | `timestamptz` | Não | `DEFAULT now()` |
+
+**Índices:** `idx_verificacoes_otp_usuario_tipo (usuario_id, tipo) WHERE usado_em IS NULL` e `idx_verificacoes_otp_expira_em (expira_em)`.
+
+---
+
+### 2.11 `rate_limits`
+Contadores distribuídos e bloqueios progressivos persistentes entre múltiplos workers Gunicorn quando `REDIS_URL` não está configurado.
+
+| Coluna | Tipo | Nulo | Restrições / Observações |
+|---|---|---|---|
+| `chave` | `text` | Não | `PK` (ex.: `login_ip:<ip>`, `login_user:<user>`, `lock:login_user:<user>`) |
+| `contagem` | `integer` | Não | `DEFAULT 1`, `CHECK (contagem >= 0)` — incrementado atomicamente via `INSERT ... ON CONFLICT DO UPDATE` |
+| `expira_em` | `timestamptz` | Não | Expiração da janela atual |
+| `bloqueado_ate` | `timestamptz` | Sim | Timestamp final do bloqueio progressivo (lockout) quando ativo |
+| `atualizado_em` | `timestamptz` | Não | `DEFAULT now()` |
+
+**Índices:** `idx_rate_limits_expira_em (expira_em)`.
+
+---
+
+### 2.12 `configuracoes_empresa`
 Tabela singleton (`id = 1`) criada de forma idempotente por `_garantir_tabela_config_empresa()` em `database.py` para armazenar a identidade visual da empresa.
 
 | Coluna | Tipo | Nulo | Restrições / Observações |
@@ -284,10 +327,10 @@ Tabela singleton (`id = 1`) criada de forma idempotente por `_garantir_tabela_co
 O controle de acesso do BudgetControl opera em **duas camadas complementares**:
 
 ### 3.1 Camada 1 — Banco de Dados (Row Level Security / Supabase)
-Definida em [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql) e nas rotinas idempotentes de `database.py`:
+Definida em [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql), [`DB scripts/migration_otp_conta_ratelimit.sql`](../DB%20scripts/migration_otp_conta_ratelimit.sql) e nas rotinas idempotentes de `database.py`:
 
-- **RLS habilitado (`ENABLE ROW LEVEL SECURITY`) em todas as 11 tabelas** do schema `public`:
-  `usuarios`, `tokens_recuperacao_senha`, `despesas`, `despesas_auditoria`, `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`, `orcamentos_anuais`, `orcamentos_mensais`, `configuracoes_empresa`.
+- **RLS habilitado (`ENABLE ROW LEVEL SECURITY`) em todas as 13 tabelas** do schema `public`:
+  `usuarios`, `tokens_recuperacao_senha`, `verificacoes_conta_otp`, `rate_limits`, `despesas`, `despesas_auditoria`, `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`, `orcamentos_anuais`, `orcamentos_mensais`, `configuracoes_empresa`.
 - **Negação por padrão (Deny-All) na API pública do Supabase:** nenhuma política `CREATE POLICY` é concedida às roles `anon` ou `authenticated` do PostgREST.
 - **Acesso exclusivo pelo backend Flask:** o servidor conecta via `psycopg2` sobre TLS (`sslmode="require"`) usando credenciais server-side mantidas apenas em `.env` / variáveis do provedor de hospedagem.
 
@@ -321,8 +364,10 @@ Perfis existentes em `usuarios.tipo`:
 | `rubricas` | Bloqueado (RLS) | `SELECT` sempre; escrita se `categorias_gerenciar` | Total |
 | `orcamentos_setores` | Bloqueado (RLS) | `SELECT` sempre; escrita se `orcamentos_editar` | Total |
 | `orcamentos_anuais` / `mensais` | Bloqueado (RLS) | Leitura/vínculo interno via backend | Leitura/vínculo interno via backend |
-| `usuarios` | Bloqueado (RLS) | Somente troca da própria senha (`/api/trocar-senha`) | CRUD completo (com travas do último admin) |
-| `tokens_recuperacao_senha` | Bloqueado (RLS) | Apenas fluxo público de reset (`/esqueci-senha`, `/redefinir-senha/<token>`) | Disparo de Magic Link para terceiros |
+| `usuarios` | Bloqueado (RLS) | Própria senha (`/api/trocar-senha`) e própria conta (`/api/minha-conta/*`) | CRUD completo (com travas do último admin) |
+| `verificacoes_conta_otp` | Bloqueado (RLS) | Fluxos OTP de reset, confirmação inicial e troca de e-mail | Disparo de OTP para terceiros |
+| `rate_limits` | Bloqueado (RLS) | Controle interno exclusivo do backend | Controle interno exclusivo do backend |
+| `tokens_recuperacao_senha` | Bloqueado (RLS) | Legado (somente invalidação em trocas de senha) | Legado |
 | `configuracoes_empresa` | Bloqueado (RLS) | Leitura (via templates e `GET /api/configuracao-empresa`) | Leitura, edição (`PUT`) e restauração (`DELETE`) |
 
 ### 3.3 Travas de Integridade e Governança

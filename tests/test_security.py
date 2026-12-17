@@ -25,12 +25,15 @@ os.environ["FORCE_HTTPS"] = "1"
 os.environ["SESSION_COOKIE_SECURE"] = "1"
 os.environ["ALLOWED_ORIGINS"] = "https://painel.empresa.com.br"
 os.environ["MAX_CONTENT_LENGTH"] = "524288"  # 512 KB para teste de 413
+os.environ["RATE_LIMIT_PG_FALLBACK"] = "0"
+os.environ["RECAPTCHA_ENABLED"] = "0"
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 APP_DIR = REPO_DIR / "python sections"
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+import config  # noqa: E402
 import database  # noqa: E402
 import app as app_module  # noqa: E402
 
@@ -44,6 +47,7 @@ class SecurityVerificationSuite(unittest.TestCase):
     def setUp(self):
         app_module.app.config["TESTING"] = True
         app_module._rate_limit_buckets.clear()
+        app_module._lockout_mem_buckets.clear()
         self.client = app_module.app.test_client()
         self.https_url = "https://app.budgetcontrol.local"
         self.http_url = "http://app.budgetcontrol.local"
@@ -53,6 +57,9 @@ class SecurityVerificationSuite(unittest.TestCase):
             "username": "admin",
             "nome_completo": "Administrador",
             "email": "admin@empresa.local",
+            "telefone": "",
+            "email_confirmado": True,
+            "supabase_auth_id": "",
             "senha_hash": self.admin_hash,
             "tipo": "admin",
             "ativo": True,
@@ -347,6 +354,408 @@ class SecurityVerificationSuite(unittest.TestCase):
             self.assertTrue(app_module._verificar_rate_limit("k_fallback", 2, 60))
             self.assertTrue(app_module._verificar_rate_limit("k_fallback", 2, 60))
             self.assertFalse(app_module._verificar_rate_limit("k_fallback", 2, 60))
+
+    def test_17_recaptcha_login_and_forgot_password(self):
+        class _FakeHTTPResp:
+            def __init__(self, payload: bytes):
+                self._payload = payload
+
+            def read(self):
+                return self._payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with patch.object(config, "RECAPTCHA_ENABLED", True), \
+             patch.object(config, "RECAPTCHA_SITE_KEY", "site_key_teste"), \
+             patch.object(config, "RECAPTCHA_SECRET_KEY", "secret_key_teste"), \
+             patch.object(config, "RECAPTCHA_VERIFY_HOSTNAME", True), \
+             patch.object(database, "preaquecer_pool_async"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)):
+
+            # CSP em /login libera estritamente Google reCAPTCHA sem unsafe-inline
+            r_get_login = self.client.get("/login", base_url=self.https_url)
+            self.assertEqual(r_get_login.status_code, 200)
+            csp_login = r_get_login.headers.get("Content-Security-Policy", "")
+            self.assertIn("https://www.google.com/recaptcha/", csp_login)
+            self.assertIn("https://www.gstatic.com/recaptcha/", csp_login)
+            self.assertNotIn("script-src 'self' 'unsafe-inline'", csp_login)
+            self.assertIn('data-sitekey="site_key_teste"', r_get_login.get_data(as_text=True))
+
+            with self.client.session_transaction(base_url=self.https_url) as sess:
+                csrf = sess.get("_csrf_token")
+
+            # Sem token reCAPTCHA -> bloqueado com 400
+            r_missing = self.client.post(
+                "/login",
+                data={"username": "admin", "senha": "AdminForte#2026", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_missing.status_code, 400)
+
+            # Hostname divergente -> bloqueado com 400
+            bad_host_resp = _FakeHTTPResp(b'{"success": true, "hostname": "phishing.evil.com"}')
+            with patch.object(app_module.urllib.request, "urlopen", return_value=bad_host_resp):
+                r_bad_host = self.client.post(
+                    "/login",
+                    data={"username": "admin", "senha": "AdminForte#2026", "_csrf_token": csrf, "g-recaptcha-response": "tok"},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_bad_host.status_code, 400)
+
+            # Falha de rede -> fail-closed (400)
+            with patch.object(app_module.urllib.request, "urlopen", side_effect=OSError("timeout")):
+                r_net_err = self.client.post(
+                    "/esqueci-senha",
+                    data={"identificador": "admin@empresa.local", "_csrf_token": csrf, "g-recaptcha-response": "tok"},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_net_err.status_code, 400)
+
+            # Token válido com hostname correto -> login autorizado
+            ok_resp = _FakeHTTPResp(b'{"success": true, "hostname": "app.budgetcontrol.local"}')
+            with patch.object(app_module.urllib.request, "urlopen", return_value=ok_resp), \
+                 patch.object(database, "buscar_usuario_por_username", return_value=self.admin_row), \
+                 patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+                 patch.object(database, "atualizar_ultimo_acesso_async"):
+                r_ok = self.client.post(
+                    "/login",
+                    data={"username": "admin", "senha": "AdminForte#2026", "_csrf_token": csrf, "g-recaptcha-response": "tok_ok"},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_ok.status_code, 302)
+
+                # Em rotas autenticadas (/), CSP continua estrita (sem domínios do Google)
+                r_dash = self.client.get("/", base_url=self.https_url)
+                csp_dash = r_dash.headers.get("Content-Security-Policy", "")
+                self.assertIn("script-src 'self';", csp_dash)
+                self.assertNotIn("google.com/recaptcha", csp_dash)
+
+    def test_18_otp_password_recovery_flow_supabase(self):
+        csrf = self._obter_csrf()
+        fake_user = {
+            "id": 1,
+            "username": "admin",
+            "nome_completo": "Administrador",
+            "email": "admin@empresa.local",
+            "telefone": "",
+            "email_confirmado": True,
+            "supabase_auth_id": "",
+        }
+        fake_desafio = {
+            "id": 10,
+            "challenge_id": "chal_" + "a" * 32,
+            "usuario_id": 1,
+            "tipo": "reset_senha",
+            "email_destino": "admin@empresa.local",
+            "otp_dev_hash": None,
+            "tentativas": 0,
+            "max_tentativas": 5,
+            "username": "admin",
+            "nome_completo": "Administrador",
+            "supabase_auth_id": "",
+        }
+        fake_reset_token = "reset_" + "b" * 32
+
+        # Etapa 1: solicitar OTP (Supabase Auth mockado)
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "buscar_usuario_ativo_por_identificador", return_value=fake_user), \
+             patch.object(app_module, "_supabase_enviar_otp_email", return_value=True) as mock_send, \
+             patch.object(database, "criar_desafio_otp", return_value=fake_desafio):
+            r_step1 = self.client.post(
+                "/esqueci-senha",
+                data={"identificador": "admin@empresa.local", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_step1.status_code, 302)
+            self.assertIn("/esqueci-senha/verificar", r_step1.headers["Location"])
+            mock_send.assert_called_once_with("admin@empresa.local")
+
+        # Cooldown de reenvio ativo (60s) -> retorna 429 com Retry-After
+        with patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)):
+            r_resend = self.client.post(
+                "/esqueci-senha/reenviar",
+                data={"_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_resend.status_code, 429)
+            self.assertTrue(int(r_resend.headers.get("Retry-After", "0")) > 0)
+
+        # Etapa 2: código errado -> 400 e incrementa falha
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "obter_desafio_otp_ativo", return_value=fake_desafio), \
+             patch.object(app_module, "_supabase_verificar_otp_email", return_value=(False, "")), \
+             patch.object(database, "registrar_falha_otp", return_value={"tentativas": 1, "restantes": 4, "bloqueado": False}) as mock_fail:
+            r_wrong = self.client.post(
+                "/esqueci-senha/verificar",
+                data={"codigo_otp": "000000", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_wrong.status_code, 400)
+            mock_fail.assert_called_once()
+
+        # Etapa 2: código válido -> redireciona para etapa 3 (/esqueci-senha/nova-senha)
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "obter_desafio_otp_ativo", return_value=fake_desafio), \
+             patch.object(app_module, "_supabase_verificar_otp_email", return_value=(True, "uuid-sb-1")), \
+             patch.object(database, "marcar_desafio_otp_verificado", return_value=fake_reset_token), \
+             patch.object(database, "salvar_supabase_auth_id") as mock_save_sb:
+            r_ok_otp = self.client.post(
+                "/esqueci-senha/verificar",
+                data={"codigo_otp": "123456", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_ok_otp.status_code, 302)
+            self.assertIn("/esqueci-senha/nova-senha", r_ok_otp.headers["Location"])
+            mock_save_sb.assert_called_once_with(1, "uuid-sb-1")
+
+        # Etapa 3: define nova senha -> redireciona para /login?reset=1 e dispara notificação
+        with patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "validar_reset_token_otp", return_value={"usuario_id": 1, "username": "admin", "nome_completo": "Administrador", "email": "admin@empresa.local"}), \
+             patch.object(database, "consumir_reset_token_otp_e_redefinir_senha", return_value={"usuario_id": 1, "username": "admin", "nome_completo": "Administrador", "email": "admin@empresa.local", "desafio_id": 10}), \
+             patch.object(app_module, "_enviar_notificacao_senha_alterada_async") as mock_notif:
+            r_step3 = self.client.post(
+                "/esqueci-senha/nova-senha",
+                data={"nova_senha": "NovaSenhaForte#2026", "confirmar_senha": "NovaSenhaForte#2026", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_step3.status_code, 302)
+            self.assertIn("/login?reset=1", r_step3.headers["Location"])
+            mock_notif.assert_called_once()
+
+        # Anti-enumeração: conta inexistente segue o mesmo redirect sem revelar inexistência
+        with patch.object(database, "buscar_usuario_ativo_por_identificador", return_value=None), \
+             patch.object(database, "verificar_senha_dummy") as mock_dummy:
+            r_inex = self.client.post(
+                "/esqueci-senha",
+                data={"identificador": "naoexiste@empresa.local", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_inex.status_code, 302)
+            self.assertIn("/esqueci-senha/verificar", r_inex.headers["Location"])
+            mock_dummy.assert_called_once()
+
+    def test_19_confirm_signup_first_login_otp(self):
+        csrf = self._obter_csrf()
+        novo_user = dict(self.user_row, email_confirmado=False)
+        confirmado_user = dict(self.user_row, email_confirmado=True)
+        fake_desafio = {
+            "id": 22,
+            "challenge_id": "conf_" + "c" * 32,
+            "usuario_id": 2,
+            "tipo": "confirmar_cadastro",
+            "email_destino": "analista@empresa.local",
+            "otp_dev_hash": None,
+            "tentativas": 0,
+            "max_tentativas": 5,
+            "username": "analista",
+            "nome_completo": "Analista Comum",
+            "supabase_auth_id": "",
+        }
+
+        # Primeiro login com email_confirmado=False redireciona para /confirmar-cadastro sem criar sessão autenticada
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "buscar_usuario_por_username", return_value=novo_user), \
+             patch.object(app_module, "_supabase_enviar_otp_email", return_value=True), \
+             patch.object(database, "criar_desafio_otp", return_value=fake_desafio):
+            r_login = self.client.post(
+                "/login",
+                data={"username": "analista", "senha": "UsuarioForte#2026", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_login.status_code, 302)
+            self.assertIn("/confirmar-cadastro", r_login.headers["Location"])
+
+        # Antes de confirmar OTP, acesso ao dashboard continua bloqueado
+        r_blocked = self.client.get("/", base_url=self.https_url)
+        self.assertEqual(r_blocked.status_code, 302)
+        self.assertIn("/login", r_blocked.headers["Location"])
+
+        # Confirmação do OTP libera a sessão e redireciona ao dashboard
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "obter_desafio_otp_ativo", return_value=fake_desafio), \
+             patch.object(app_module, "_supabase_verificar_otp_email", return_value=(True, "uuid-sb-2")), \
+             patch.object(database, "marcar_desafio_otp_verificado", return_value=None), \
+             patch.object(database, "confirmar_email_usuario", return_value=confirmado_user), \
+             patch.object(database, "salvar_supabase_auth_id"), \
+             patch.object(database, "atualizar_ultimo_acesso_async"):
+            r_conf = self.client.post(
+                "/confirmar-cadastro",
+                data={"codigo_otp": "654321", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_conf.status_code, 302)
+            self.assertEqual(r_conf.headers["Location"], "/")
+
+    def test_20_minha_conta_email_otp_and_phone_update(self):
+        csrf = self._autenticar(self.user_row, "UsuarioForte#2026")
+        fake_desafio = {
+            "id": 33,
+            "challenge_id": "mail_" + "d" * 32,
+            "usuario_id": 2,
+            "tipo": "troca_email",
+            "email_destino": "novo.analista@empresa.local",
+            "otp_dev_hash": None,
+            "tentativas": 0,
+            "max_tentativas": 5,
+            "username": "analista",
+            "nome_completo": "Analista Comum",
+            "supabase_auth_id": "",
+        }
+
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.user_row), \
+             patch.object(database, "buscar_usuario_por_username", return_value=self.user_row):
+            # Senha atual incorreta bloqueia troca de telefone (403)
+            r_bad_pw = self.client.put(
+                "/api/minha-conta/telefone",
+                json={"telefone": "(11) 98888-7777", "senha_atual": "Errada#2026"},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_bad_pw.status_code, 403)
+
+            # Alteração de telefone válida normaliza e dispara notificação de segurança
+            with patch.object(
+                database,
+                "atualizar_telefone_usuario",
+                return_value={
+                    "id": 2,
+                    "username": "analista",
+                    "nome_completo": "Analista Comum",
+                    "email": "analista@empresa.local",
+                    "telefone_anterior": "",
+                    "telefone_novo": "+5511988887777",
+                    "supabase_auth_id": "",
+                },
+            ), patch.object(app_module, "_enviar_notificacao_telefone_alterado_async") as mock_tel_notif:
+                r_tel_ok = self.client.put(
+                    "/api/minha-conta/telefone",
+                    json={"telefone": "(11) 98888-7777", "senha_atual": "UsuarioForte#2026"},
+                    headers={"X-CSRF-Token": csrf},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_tel_ok.status_code, 200)
+                self.assertEqual(r_tel_ok.get_json()["telefone"], "+5511988887777")
+                mock_tel_notif.assert_called_once()
+
+            # Solicitar troca de e-mail envia OTP e confirma com código 6 dígitos
+            with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+                 patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+                 patch.object(database, "verificar_email_disponivel_para_usuario", return_value="novo.analista@empresa.local"), \
+                 patch.object(app_module, "_supabase_enviar_otp_email", return_value=True), \
+                 patch.object(database, "criar_desafio_otp", return_value=fake_desafio):
+                r_req_mail = self.client.post(
+                    "/api/minha-conta/email/solicitar",
+                    json={"novo_email": "novo.analista@empresa.local", "senha_atual": "UsuarioForte#2026"},
+                    headers={"X-CSRF-Token": csrf},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_req_mail.status_code, 200)
+
+            with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+                 patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+                 patch.object(database, "obter_desafio_otp_ativo", return_value=fake_desafio), \
+                 patch.object(app_module, "_supabase_verificar_otp_email", return_value=(True, "uuid-sb-2")), \
+                 patch.object(database, "marcar_desafio_otp_verificado", return_value=None), \
+                 patch.object(
+                     database,
+                     "atualizar_email_usuario_confirmado",
+                     return_value={
+                         "id": 2,
+                         "username": "analista",
+                         "nome_completo": "Analista Comum",
+                         "email_anterior": "analista@empresa.local",
+                         "email_novo": "novo.analista@empresa.local",
+                         "supabase_auth_id": "uuid-sb-2",
+                     },
+                 ), \
+                 patch.object(database, "salvar_supabase_auth_id"), \
+                 patch.object(app_module, "_supabase_atualizar_usuario_auth", return_value=True):
+                r_conf_mail = self.client.post(
+                    "/api/minha-conta/email/confirmar",
+                    json={"codigo_otp": "998877"},
+                    headers={"X-CSRF-Token": csrf},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_conf_mail.status_code, 200)
+                self.assertEqual(r_conf_mail.get_json()["email"], "novo.analista@empresa.local")
+
+        # Validação unitária de normalização de telefone BR/E.164
+        self.assertEqual(database._validar_telefone("(11) 98888-7777"), "+5511988887777")
+        self.assertEqual(database._validar_telefone("+5511988887777"), "+5511988887777")
+        with self.assertRaises(ValueError):
+            database._validar_telefone("123")
+
+    def test_21_rate_limit_pg_fallback_headers_and_progressive_lockout(self):
+        # 1. Fallback persistente em PostgreSQL quando Redis está ausente
+        pg_result = {
+            "permitido": False,
+            "contagem": 4,
+            "limite": 3,
+            "restante": 0,
+            "retry_after": 42,
+            "reset_epoch": 1900000000,
+        }
+        with patch.object(config, "RATE_LIMIT_PG_FALLBACK", True), \
+             patch.object(app_module, "_obter_redis_client", return_value=None), \
+             patch.object(database, "consumir_rate_limit_pg", return_value=pg_result) as mock_pg:
+            res = app_module._avaliar_rate_limit("pg_test", 3, 60, persistente=True)
+            self.assertFalse(res["permitido"])
+            self.assertEqual(res["retry_after"], 42)
+            mock_pg.assert_called_once_with("pg_test", 3, 60)
+
+        # 2. Bloqueio progressivo após 6 falhas de login + headers Retry-After e X-RateLimit-*
+        csrf = self._obter_csrf()
+        with patch.object(database, "buscar_usuario_por_username", return_value=None), \
+             patch.object(database, "verificar_senha_dummy"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)):
+            for _ in range(6):
+                r_fail = self.client.post(
+                    "/login",
+                    data={"username": "alvo_lockout", "senha": "errada", "_csrf_token": csrf},
+                    base_url=self.https_url,
+                )
+                self.assertEqual(r_fail.status_code, 200)
+            r_locked = self.client.post(
+                "/login",
+                data={"username": "alvo_lockout", "senha": "errada", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_locked.status_code, 429)
+            self.assertTrue(int(r_locked.headers.get("Retry-After", "0")) >= 100)
+            self.assertIn("X-RateLimit-Limit", r_locked.headers)
+            self.assertEqual(r_locked.headers.get("X-RateLimit-Remaining"), "0")
+
+        # 3. Rate limit em rota administrativa sensível (DELETE /api/despesas/limpar-todas)
+        app_module._rate_limit_buckets.clear()
+        app_module._lockout_mem_buckets.clear()
+        csrf_admin = self._autenticar(self.admin_row, "AdminForte#2026")
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(database, "limpar_todas_despesas", return_value=0):
+            statuses = []
+            last_resp = None
+            for _ in range(4):
+                last_resp = self.client.delete(
+                    "/api/despesas/limpar-todas",
+                    headers={"X-CSRF-Token": csrf_admin},
+                    base_url=self.https_url,
+                )
+                statuses.append(last_resp.status_code)
+            self.assertEqual(statuses, [200, 200, 200, 429])
+            self.assertTrue(int(last_resp.headers.get("Retry-After", "0")) > 0)
 
 
 if __name__ == "__main__":

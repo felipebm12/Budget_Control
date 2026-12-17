@@ -534,17 +534,17 @@ async function editarUsuario(id, nomeAtual, tipoAtual, ativoAtual) {
 async function enviarLinkResetPorEmailAdmin(id, email) {
   try {
     Swal.fire({
-      title: "Enviando link...",
-      text: `Disparando e-mail para ${email}`,
+      title: "Enviando código OTP...",
+      text: `Disparando código de 6 dígitos para ${email}`,
       allowOutsideClick: false,
       didOpen: () => Swal.showLoading(),
     });
-    const res = await fetch(`/api/usuarios/${id}/enviar-link-reset`, { method: "POST" });
+    const res = await fetch(`/api/usuarios/${id}/enviar-otp-reset`, { method: "POST" });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.sucesso) {
-      Swal.fire({ icon: "success", title: "Link Enviado!", text: data.mensagem, confirmButtonColor: "var(--primaria)" });
+      Swal.fire({ icon: "success", title: "Código OTP Enviado!", text: data.mensagem, confirmButtonColor: "var(--primaria)" });
     } else {
-      Swal.fire({ icon: "error", title: "Erro", text: data.erro || "Não foi possível enviar o link." });
+      Swal.fire({ icon: "error", title: "Erro", text: data.erro || "Não foi possível enviar o código OTP." });
     }
   } catch (err) {
     Swal.fire({ icon: "error", title: "Erro", text: err.message });
@@ -557,14 +557,14 @@ async function redefinirSenhaUsuario(id, username) {
   const blocoEmailLink = emailUser
     ? `<div style="padding:0.65rem 0.75rem; background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
          <div style="font-size:0.78rem; color:#1e3a8a; line-height:1.35;">
-           <strong>Magic Link por E-mail:</strong><br>${escapeHtml(emailUser)}
+           <strong>Código OTP por E-mail (Supabase):</strong><br>${escapeHtml(emailUser)}
          </div>
          <button type="button" id="btn-disparar-link-email" class="btn btn-primario" style="font-size:0.75rem; padding:0.4rem 0.7rem; white-space:nowrap;">
-           Enviar Link
+           Enviar OTP
          </button>
        </div>`
     : `<div style="padding:0.55rem 0.75rem; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:0.76rem; color:#92400e;">
-         Este usuário ainda não possui e-mail cadastrado para receber link de recuperação.
+         Este usuário ainda não possui e-mail cadastrado para receber código OTP de recuperação.
        </div>`;
 
   const { value: formValues } = await Swal.fire({

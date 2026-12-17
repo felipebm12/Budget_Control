@@ -15,10 +15,12 @@ O **BudgetControl SaaS** segue uma **arquitetura monolítica modular em camadas*
 flowchart LR
     Browser["Navegador (HTML5 / CSS3 / Vanilla JS)"] -->|HTTP / JSON / Form| Flask["Servidor Web & API (app.py / Flask + Gunicorn)"]
     CLI["CLIs Locais (main.py / reset_senha.py)"] --> DB_Layer
-    Flask --> Auth["Flask-Login + RBAC + CSRF + Rate Limit"]
+    Flask --> Auth["Flask-Login + RBAC + CSRF + reCAPTCHA v2 + Rate Limit (Redis/PG/Mem)"]
     Auth --> DB_Layer["Camada de Dados (database.py / psycopg2 Pool)"]
+    Flask --> SupaAuth["Supabase Auth REST API (OTP 6 dígitos)"]
+    Flask --> Recaptcha["Google reCAPTCHA v2 siteverify"]
     Flask --> Report["Motor PDF (report.py + pdf_fonts.py / ReportLab)"]
-    Flask --> SMTP["Envio de E-mail (smtplib / STARTTLS ou SSL)"]
+    Flask --> SMTP["Notificações e Alertas SMTP (smtplib / STARTTLS ou SSL)"]
     DB_Layer -->|TLS sslmode=require| PG[("PostgreSQL / Supabase")]
     Report --> Export["Exportações/ (.pdf)"]
 ```
@@ -31,12 +33,12 @@ flowchart LR
 |---|---|---|
 | **Runtime & Linguagem** | Python 3.10+ | Backend web, acesso a dados, geração de relatórios e CLIs |
 | **Web & WSGI** | Flask `>= 3.0`, Gunicorn `>= 21.0` | Roteamento HTTP, templates Jinja2, API REST e servidor de produção |
-| **Autenticação & Cripto** | Flask-Login `>= 0.6`, `bcrypt >= 4.0`, `secrets`, `hashlib` (SHA-256) | Sessões seguras, hash de senhas (cost 12) e tokens de recuperação |
-| **Banco de Dados** | PostgreSQL (Supabase), `psycopg2-binary >= 2.9` | Persistência relacional, pool thread-safe (`ThreadedConnectionPool`) e triggers |
+| **Autenticação & Cripto** | Flask-Login `>= 0.6`, `bcrypt >= 4.0`, `secrets`, `hashlib`/`hmac`, Supabase Auth REST API, Google reCAPTCHA v2 | Sessões seguras, hash de senhas (cost 12), desafios OTP 6 dígitos e proteção anti-bot |
+| **Banco de Dados** | PostgreSQL (Supabase), `psycopg2-binary >= 2.9`, Redis opcional (`redis`) | Persistência relacional, pool thread-safe (`ThreadedConnectionPool`), triggers e rate limiting distribuído |
 | **Configuração** | `python-dotenv >= 1.0` (`config.py`) | Carregamento e validação fail-fast de variáveis de ambiente |
 | **Relatórios & Docs** | ReportLab `>= 4.0`, `csv` (stdlib) | Geração de PDFs formatados com *Google Sans* e exportação CSV |
-| **Frontend** | HTML5, CSS3 (`static/css/style.css`), JavaScript Vanilla | SPA-like dashboard via `fetch`, modais e ordenação client-side |
-| **Bibliotecas JS** | SweetAlert2, `html2canvas` (hospedados localmente + fallback CDN) | Diálogos/alertas corporativos e exportação de imagem PNG |
+| **Frontend** | HTML5, CSS3 (`static/css/style.css`), JavaScript Vanilla | SPA-like dashboard via `fetch`, modais (incluindo Minha Conta) e ordenação client-side |
+| **Bibliotecas JS** | SweetAlert2, `html2canvas` (hospedados localmente) | Diálogos/alertas corporativos e exportação de imagem PNG |
 
 ---
 
@@ -45,25 +47,27 @@ flowchart LR
 ```text
 Budget_Control/
 ├── DB scripts/
-│   ├── migrationwithupdates.sql   # Constraints, índices, FK e trigger de auditoria
-│   ├── add_usuarios.sql           # Tabelas usuarios e tokens_recuperacao_senha + admin inicial
-│   ├── inserts.sql / teste.sql    # Carga e testes SQL
-│   └── rollbacksec.sql            # Reversão de migrações
-├── Exportações/                   # PDFs gerados em tempo de execução
-├── Logs/                          # Logs gerados por main.py
-├── markdowns/                     # Documentação técnica e de produto (9 arquivos .md)
+│   ├── migrationwithupdates.sql       # Constraints, índices, FK e trigger de auditoria
+│   ├── add_usuarios.sql               # Tabelas usuarios e tokens_recuperacao_senha + admin inicial
+│   ├── security_hardening_rls.sql     # RLS nas tabelas base e session_version
+│   ├── migration_otp_conta_ratelimit.sql # Colunas telefone/email_confirmado/supabase_auth_id + verificacoes_conta_otp e rate_limits (RLS)
+│   ├── inserts.sql / teste.sql        # Carga e testes SQL
+│   └── rollbacksec.sql                # Reversão de migrações
+├── Exportações/                       # PDFs gerados em tempo de execução
+├── Logs/                              # Logs gerados por main.py e security.log
+├── markdowns/                         # Documentação técnica e de produto (9 arquivos .md)
 └── python sections/
-    ├── config.py                  # Leitura de .env, constantes e validação obrigatória
-    ├── database.py                # Pool fork-safe, queries SQL, regras de negócio, auth/RBAC e identidade da empresa
-    ├── app.py                     # Aplicação Flask, middlewares de segurança, rotas web e API REST
-    ├── report.py                  # Geração de PDFs (resumo, detalhado e resumo por setor)
-    ├── pdf_fonts.py               # Registro da fonte Google Sans no ReportLab
-    ├── main.py                    # CLI para geração de relatórios PDF
-    ├── reset_senha.py             # CLI para redefinição emergencial de senha
-    ├── gerar_documentacao.py      # Gerador de documentação DOCX/PDF
-    ├── static/                    # CSS modular (paleta #d9642b) e JS modular (js/app/ incluindo empresa.js + libs locais)
-    ├── templates/                 # index.html, login.html, redefinir_senha.html + layouts/, partials/ (empresa_icone.html), modals/ (identidade_empresa.html)
-    └── fonts/                     # GoogleSans-Regular.ttf, GoogleSans-Bold.ttf
+    ├── config.py                      # Leitura de .env, constantes e validação obrigatória
+    ├── database.py                    # Pool fork-safe, queries SQL, regras de negócio, auth/RBAC, OTP, rate_limits e identidade da empresa
+    ├── app.py                         # Aplicação Flask, middlewares de segurança, reCAPTCHA v2, Supabase Auth OTP, rotas web e API REST
+    ├── report.py                      # Geração de PDFs (resumo, detalhado e resumo por setor)
+    ├── pdf_fonts.py                   # Registro da fonte Google Sans no ReportLab
+    ├── main.py                        # CLI para geração de relatórios PDF
+    ├── reset_senha.py                 # CLI para redefinição emergencial de senha
+    ├── gerar_documentacao.py          # Gerador de documentação DOCX/PDF
+    ├── static/                        # CSS modular (paleta #d9642b) e JS modular (js/app/ incluindo empresa.js e conta.js + libs locais)
+    ├── templates/                     # index.html, login.html, redefinir_senha.html + layouts/, partials/ e modals/ (incluindo minha_conta.html)
+    └── fonts/                         # GoogleSans-Regular.ttf, GoogleSans-Bold.ttf
 ```
 
 ---
@@ -80,25 +84,25 @@ sequenceDiagram
     participant P as PostgreSQL (Supabase)
 
     C->>B: HTTP Request (GET/POST/PUT/DELETE)
-    B->>B: Valida Origin/Referer em mutações (CSRF)
+    B->>B: Valida HTTPS, CORS, Origin/Referer e CSRF + Rate Limit API
     B->>A: load_user(id:session_version) (USER_CACHE_TTL, padrão 0 -> DB)
     A->>A: @login_required / @admin_required / tem_permissao()
-    A->>H: Executa lógica e valida payload
+    A->>H: Executa lógica, reCAPTCHA v2 / OTP e valida payload
     H->>D: Chama função de domínio
     D->>D: _obter_pool() (por PID) + _preparar_conexao()
     D->>P: SQL parametrizado (%s) via TLS
     P-->>D: Resultado / Trigger auditoria
     D-->>H: Dados formatados (dict/list)
-    H-->>C: Resposta + after_request (Security Headers & Cache-Control)
+    H-->>C: Resposta + after_request (Security Headers, CSP escopada & Cache-Control)
 ```
 
 ### Detalhes do Ciclo
-1. **`before_request` (`_proteger_csrf_e_rate_limit_api`):** para `POST`, `PUT`, `DELETE` e `PATCH`, compara `Origin` ou `Referer` contra `request.host` e valida o token CSRF de sessão (`X-CSRF-Token` ou `_csrf_token`) via `hmac.compare_digest`.
+1. **`before_request` (`_proteger_csrf_e_rate_limit_api`):** para `POST`, `PUT`, `DELETE` e `PATCH`, compara `Origin` ou `Referer` contra `request.host` (ou `ALLOWED_ORIGINS`) e valida o token CSRF de sessão (`X-CSRF-Token` ou `_csrf_token`) via `hmac.compare_digest`.
 2. **Autenticação e Sessão:** `Flask-Login` invoca `load_user(session_id)` validando `id` e `session_version`, com cache opcional configurável por `USER_CACHE_TTL` (padrão `0` em produção para consistência imediata entre workers Gunicorn, invalidado via `invalidar_cache_usuario`).
-3. **Context Processor:** `_injetar_csrf_templates()` injeta `csrf_token()` e `empresa_config` (com cache em memória) em todos os templates Jinja2.
+3. **Context Processor:** `_injetar_csrf_templates()` injeta `csrf_token()`, `empresa_config`, `recaptcha_habilitado` e `recaptcha_site_key` nos templates Jinja2.
 4. **Autorização:** rotas protegem acesso via `@login_required`, `@admin_required` e verificações explícitas `current_user.tem_permissao("<chave>")`.
 5. **Camada de Dados:** `database.py` obtém conexão via `get_db_connection()` (autocommit habilitado por padrão para reduzir roundtrips remotos em leituras; transações explícitas quando há operações em lote).
-6. **`after_request` (`_aplicar_headers_seguranca`):** injeta cabeçalhos de segurança (`CSP`, `HSTS`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) e define `Cache-Control`.
+6. **`after_request` (`_aplicar_headers_seguranca`):** injeta cabeçalhos de segurança (`CSP` escopada para reCAPTCHA apenas em `/login` e `/esqueci-senha`, `HSTS`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) e define `Cache-Control`.
 
 ---
 
@@ -114,10 +118,11 @@ erDiagram
     fornecedores ||--o{ despesas : fornece
     rubricas ||--o{ despesas : classifica
     despesas ||--o{ despesas_auditoria : audita
-    usuarios ||--o{ tokens_recuperacao_senha : solicita
+    usuarios ||--o{ tokens_recuperacao_senha : solicita_legado
+    usuarios ||--o{ verificacoes_conta_otp : verifica_otp
 ```
 
-### Tabelas Principais e Restrições (11 Tabelas)
+### Tabelas Principais e Restrições (13 Tabelas)
 - **`despesas`:** lançamentos financeiros (`descricao`, `valor >= 0`, `data_compra`, `destino varchar(500)`, `rubrica_id NOT NULL`, `setor_id NOT NULL`, `setor_destino_id`, `fornecedor_id`, `orcamento_mensal_id`).
 - **`setores`:** departamentos/centros de custo (`nome`, `descricao`, `realiza_compras boolean NOT NULL DEFAULT true`).
 - **`fornecedores`:** parceiros comerciais (`nome`, `descricao`).

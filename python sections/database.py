@@ -2,6 +2,7 @@ import base64
 import calendar
 from contextlib import contextmanager
 import hashlib
+import hmac
 import json
 import logging
 import math
@@ -10,7 +11,7 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from decimal import Decimal
 import psycopg2
 from psycopg2 import extensions as _pg_ext
@@ -1388,6 +1389,7 @@ def normalizar_permissoes(permissoes_raw: dict | str | None, tipo: str = "usuari
 
 
 _EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_E164_REGEX = re.compile(r"^\+\d{10,15}$")
 
 
 def _validar_email(email_raw: str | None, obrigatorio: bool = True) -> str:
@@ -1402,8 +1404,32 @@ def _validar_email(email_raw: str | None, obrigatorio: bool = True) -> str:
     return email
 
 
+def _validar_telefone(telefone_raw: str | None, obrigatorio: bool = False) -> str:
+    """Valida e normaliza telefone para formato E.164 (assume +55 para números brasileiros de 10-11 dígitos)."""
+    bruto = (telefone_raw or "").strip()
+    if not bruto:
+        if obrigatorio:
+            raise ValueError("Informe um número de telefone válido.")
+        return ""
+    tem_mais = bruto.startswith("+")
+    digitos = re.sub(r"\D", "", bruto)
+    if not digitos:
+        raise ValueError("Informe um número de telefone válido com DDD.")
+    if tem_mais:
+        normalizado = f"+{digitos}"
+    elif len(digitos) in (10, 11):
+        normalizado = f"+55{digitos}"
+    elif 12 <= len(digitos) <= 15 and digitos.startswith("55"):
+        normalizado = f"+{digitos}"
+    else:
+        raise ValueError("Informe um telefone válido com DDD (ex: (11) 99999-9999 ou +5511999999999).")
+    if not _E164_REGEX.match(normalizado):
+        raise ValueError("Número de telefone fora do padrão internacional (+DDI DDD Número).")
+    return normalizado
+
+
 def _garantir_coluna_permissoes(conn_existente=None) -> None:
-    """Garante de forma transparente e idempotente que as colunas 'permissoes', 'email' e a tabela 'tokens_recuperacao_senha' existam."""
+    """Garante de forma transparente e idempotente colunas de usuário e tabelas de OTP e rate_limits com RLS."""
     global _schema_permissoes_ok
     if _schema_permissoes_ok:
         return
@@ -1414,7 +1440,11 @@ def _garantir_coluna_permissoes(conn_existente=None) -> None:
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes jsonb NOT NULL DEFAULT '{}'::jsonb;",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email varchar(255);",
             "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 1;",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telefone text;",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email_confirmado boolean NOT NULL DEFAULT true;",
+            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS supabase_auth_id text;",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email_unique ON usuarios (LOWER(email)) WHERE email IS NOT NULL AND email <> '';",
+            "CREATE INDEX IF NOT EXISTS idx_usuarios_supabase_auth_id ON usuarios (supabase_auth_id) WHERE supabase_auth_id IS NOT NULL AND supabase_auth_id <> '';",
             """
             CREATE TABLE IF NOT EXISTS tokens_recuperacao_senha (
                 id              integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1428,8 +1458,41 @@ def _garantir_coluna_permissoes(conn_existente=None) -> None:
             """,
             "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_hash ON tokens_recuperacao_senha (token_hash);",
             "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_usuario ON tokens_recuperacao_senha (usuario_id);",
+            """
+            CREATE TABLE IF NOT EXISTS verificacoes_conta_otp (
+                id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                challenge_hash    text NOT NULL UNIQUE,
+                usuario_id        integer NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+                tipo              text NOT NULL CHECK (tipo IN ('reset_senha', 'confirmar_cadastro', 'troca_email')),
+                email_destino     text NOT NULL,
+                otp_dev_hash      text,
+                tentativas        integer NOT NULL DEFAULT 0 CHECK (tentativas >= 0),
+                max_tentativas    integer NOT NULL DEFAULT 5 CHECK (max_tentativas >= 1),
+                expira_em         timestamptz NOT NULL,
+                verificado_em     timestamptz,
+                reset_token_hash  text UNIQUE,
+                reset_expira_em   timestamptz,
+                usado_em          timestamptz,
+                ip_solicitante    text,
+                criado_em         timestamptz NOT NULL DEFAULT now()
+            );
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_verificacoes_otp_usuario_tipo ON verificacoes_conta_otp (usuario_id, tipo) WHERE usado_em IS NULL;",
+            "CREATE INDEX IF NOT EXISTS idx_verificacoes_otp_expira_em ON verificacoes_conta_otp (expira_em);",
+            """
+            CREATE TABLE IF NOT EXISTS rate_limits (
+                chave          text PRIMARY KEY,
+                contagem       integer NOT NULL DEFAULT 1 CHECK (contagem >= 0),
+                expira_em      timestamptz NOT NULL,
+                bloqueado_ate  timestamptz,
+                atualizado_em  timestamptz NOT NULL DEFAULT now()
+            );
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_rate_limits_expira_em ON rate_limits (expira_em);",
             "ALTER TABLE usuarios ENABLE ROW LEVEL SECURITY;",
             "ALTER TABLE tokens_recuperacao_senha ENABLE ROW LEVEL SECURITY;",
+            "ALTER TABLE verificacoes_conta_otp ENABLE ROW LEVEL SECURITY;",
+            "ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;",
         ]
         try:
             if conn_existente is not None:
@@ -1448,7 +1511,7 @@ def _garantir_coluna_permissoes(conn_existente=None) -> None:
                         conn.commit()
             _schema_permissoes_ok = True
         except Exception as e:
-            log.warning(f"Não foi possível verificar/criar schema de permissões/e-mail/tokens em usuarios: {e}")
+            log.warning(f"Não foi possível verificar/criar schema de permissões/e-mail/OTP/rate_limits: {e}")
 
 
 def buscar_usuario_por_username(username: str) -> dict | None:
@@ -1461,7 +1524,10 @@ def buscar_usuario_por_username(username: str) -> dict | None:
     if not username:
         return None
     query = """
-        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''), COALESCE(session_version, 1)
+        SELECT id, username, senha_hash, nome_completo, tipo, ativo,
+               COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''),
+               COALESCE(session_version, 1), COALESCE(telefone, ''),
+               COALESCE(email_confirmado, true), COALESCE(supabase_auth_id, '')
         FROM usuarios
         WHERE LOWER(username) = LOWER(%s) AND ativo = true
         LIMIT 1;
@@ -1489,6 +1555,9 @@ def buscar_usuario_por_username(username: str) -> dict | None:
                     "permissoes": normalizar_permissoes(row[6], tipo),
                     "email": row[7] or "",
                     "session_version": int(row[8] or 1),
+                    "telefone": row[9] or "",
+                    "email_confirmado": bool(row[10]),
+                    "supabase_auth_id": row[11] or "",
                 }
                 if _USER_CACHE_TTL > 0:
                     with _user_cache_lock:
@@ -1519,7 +1588,10 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
                 return copia
 
     query = """
-        SELECT id, username, senha_hash, nome_completo, tipo, ativo, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''), COALESCE(session_version, 1)
+        SELECT id, username, senha_hash, nome_completo, tipo, ativo,
+               COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''),
+               COALESCE(session_version, 1), COALESCE(telefone, ''),
+               COALESCE(email_confirmado, true), COALESCE(supabase_auth_id, '')
         FROM usuarios
         WHERE id = %s AND ativo = true
         LIMIT 1;
@@ -1548,6 +1620,9 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
                     "permissoes": normalizar_permissoes(row[6], tipo),
                     "email": row[7] or "",
                     "session_version": int(row[8] or 1),
+                    "telefone": row[9] or "",
+                    "email_confirmado": bool(row[10]),
+                    "supabase_auth_id": row[11] or "",
                 }
                 if _USER_CACHE_TTL > 0:
                     with _user_cache_lock:
@@ -1608,7 +1683,7 @@ def atualizar_ultimo_acesso_async(user_id: int) -> None:
 
 
 def trocar_senha(user_id: int, nova_senha: str) -> None:
-    """Gera novo hash bcrypt, atualiza a senha do usuário no banco e invalida tokens pendentes."""
+    """Gera novo hash bcrypt, atualiza a senha do usuário no banco e invalida tokens/desafios OTP pendentes."""
     _garantir_coluna_permissoes()
     novo_hash = _hash_senha(nova_senha)
     try:
@@ -1620,6 +1695,10 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
                 )
                 cur.execute(
                     "UPDATE tokens_recuperacao_senha SET usado_em = now() WHERE usuario_id = %s AND usado_em IS NULL;",
+                    (user_id,),
+                )
+                cur.execute(
+                    "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
                     (user_id,),
                 )
                 conn.commit()
@@ -1705,6 +1784,7 @@ def cadastrar_usuario(
     tipo: str = "usuario",
     permissoes: dict | None = None,
     email: str | None = None,
+    email_confirmado: bool = False,
 ) -> dict:
     """Cadastra um novo usuário no banco com e-mail obrigatório, senha bcrypt e permissões granulares."""
     _garantir_coluna_permissoes()
@@ -1726,9 +1806,9 @@ def cadastrar_usuario(
     perms_norm = normalizar_permissoes(permissoes, tipo)
 
     query = """
-        INSERT INTO usuarios (username, email, senha_hash, nome_completo, tipo, ativo, permissoes)
-        VALUES (%s, %s, %s, %s, %s, true, %s::jsonb)
-        RETURNING id, username, nome_completo, tipo, ativo, criado_em, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, '');
+        INSERT INTO usuarios (username, email, senha_hash, nome_completo, tipo, ativo, permissoes, email_confirmado)
+        VALUES (%s, %s, %s, %s, %s, true, %s::jsonb, %s)
+        RETURNING id, username, nome_completo, tipo, ativo, criado_em, COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''), COALESCE(email_confirmado, false);
     """
     try:
         with get_db_connection() as conn:
@@ -1740,7 +1820,7 @@ def cadastrar_usuario(
                 if cur.fetchone():
                     raise ValueError(f"O e-mail '{email_norm}' já está vinculado a outro usuário.")
 
-                cur.execute(query, (username, email_norm, novo_hash, nome_completo, tipo, json.dumps(perms_norm)))
+                cur.execute(query, (username, email_norm, novo_hash, nome_completo, tipo, json.dumps(perms_norm), bool(email_confirmado)))
                 r = cur.fetchone()
                 conn.commit()
                 return {
@@ -1753,6 +1833,7 @@ def cadastrar_usuario(
                     "ultimo_acesso": "Nunca acessou",
                     "permissoes": normalizar_permissoes(r[6], r[3]),
                     "email": r[7] or "",
+                    "email_confirmado": bool(r[8]),
                 }
     except ValueError:
         raise
@@ -1913,14 +1994,14 @@ def atualizar_permissoes_usuario(user_id: int, permissoes: dict) -> dict:
 
 
 def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
-    """Redefine a senha de um usuário pelo seu ID e invalida tokens de recuperação pendentes."""
+    """Redefine a senha de um usuário pelo seu ID e invalida tokens/desafios de recuperação pendentes."""
     _garantir_coluna_permissoes()
     novo_hash = _hash_senha(nova_senha)
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo;",
+                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo, COALESCE(email, ''), nome_completo;",
                     (novo_hash, user_id)
                 )
                 r = cur.fetchone()
@@ -1930,9 +2011,19 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
                     "UPDATE tokens_recuperacao_senha SET usado_em = now() WHERE usuario_id = %s AND usado_em IS NULL;",
                     (user_id,),
                 )
+                cur.execute(
+                    "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
+                    (user_id,),
+                )
                 conn.commit()
                 invalidar_cache_usuario(user_id)
-                return {"id": r[0], "username": r[1], "tipo": r[2]}
+                return {
+                    "id": r[0],
+                    "username": r[1],
+                    "tipo": r[2],
+                    "email": r[3] or "",
+                    "nome_completo": r[4] or r[1],
+                }
     except ValueError:
         raise
     except Exception as e:
@@ -1940,12 +2031,686 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
         raise
 
 
-# ── Recuperação de Senha por Link de E-mail (Token Temporário de Uso Único) ──
+# ── Gerenciamento da Própria Conta (E-mail, Telefone, Confirmação) ───────────
+
+def buscar_usuario_ativo_por_identificador(identificador: str) -> dict | None:
+    """Busca um usuário ativo por e-mail ou nome de usuário (case-insensitive)."""
+    _garantir_coluna_permissoes()
+    identificador = (identificador or "").strip()
+    if not identificador:
+        return None
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, username, nome_completo, COALESCE(email, ''),
+                           COALESCE(telefone, ''), COALESCE(email_confirmado, true),
+                           COALESCE(supabase_auth_id, '')
+                    FROM usuarios
+                    WHERE ativo = true
+                      AND (LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s))
+                    LIMIT 1;
+                    """,
+                    (identificador, identificador),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return {
+                    "id": row[0],
+                    "username": row[1],
+                    "nome_completo": row[2] or row[1],
+                    "email": (row[3] or "").strip(),
+                    "telefone": (row[4] or "").strip(),
+                    "email_confirmado": bool(row[5]),
+                    "supabase_auth_id": (row[6] or "").strip(),
+                }
+    except Exception as e:
+        log.error(f"Erro ao buscar usuário ativo por identificador: {e}")
+        return None
+
+
+def salvar_supabase_auth_id(user_id: int, auth_id: str) -> None:
+    """Associa o UUID do Supabase Auth (auth.users) ao usuário local em public.usuarios."""
+    auth_id = (auth_id or "").strip()
+    if not auth_id:
+        return
+    _garantir_coluna_permissoes()
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE usuarios SET supabase_auth_id = %s WHERE id = %s;",
+                    (auth_id, int(user_id)),
+                )
+                conn.commit()
+        invalidar_cache_usuario(user_id)
+    except Exception as e:
+        log.warning(f"Não foi possível salvar supabase_auth_id do usuário ID={user_id}: {e}")
+
+
+def confirmar_email_usuario(user_id: int) -> dict:
+    """Marca o e-mail de um usuário como confirmado após validação do OTP de primeiro acesso."""
+    _garantir_coluna_permissoes()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE usuarios
+                   SET email_confirmado = true
+                 WHERE id = %s AND ativo = true
+             RETURNING id, username, nome_completo, COALESCE(email, ''), tipo,
+                       COALESCE(permissoes, '{}'::jsonb), COALESCE(session_version, 1),
+                       COALESCE(telefone, ''), COALESCE(supabase_auth_id, '');
+                """,
+                (int(user_id),),
+            )
+            r = cur.fetchone()
+            if not r:
+                raise ValueError("Usuário não encontrado ou inativo.")
+            conn.commit()
+    invalidar_cache_usuario(user_id)
+    return {
+        "id": r[0],
+        "username": r[1],
+        "nome_completo": r[2] or r[1],
+        "email": r[3] or "",
+        "tipo": r[4],
+        "permissoes": normalizar_permissoes(r[5], r[4]),
+        "session_version": int(r[6] or 1),
+        "telefone": r[7] or "",
+        "email_confirmado": True,
+        "supabase_auth_id": r[8] or "",
+    }
+
+
+def verificar_email_disponivel_para_usuario(user_id: int, novo_email: str) -> str:
+    """Valida formato e unicidade do novo e-mail para um usuário específico."""
+    _garantir_coluna_permissoes()
+    email_norm = _validar_email(novo_email, obrigatorio=True)
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT 1 FROM usuarios WHERE LOWER(email) = LOWER(%s) AND id != %s LIMIT 1;",
+                (email_norm, int(user_id)),
+            )
+            if cur.fetchone():
+                raise ValueError("Este endereço de e-mail já está vinculado a outra conta.")
+    return email_norm
+
+
+def atualizar_email_usuario_confirmado(user_id: int, novo_email: str) -> dict:
+    """Atualiza o e-mail do usuário após validação do OTP de troca de e-mail."""
+    _garantir_coluna_permissoes()
+    email_norm = verificar_email_disponivel_para_usuario(user_id, novo_email)
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT username, nome_completo, COALESCE(email, ''), COALESCE(supabase_auth_id, '') FROM usuarios WHERE id = %s AND ativo = true;",
+                    (int(user_id),),
+                )
+                atual = cur.fetchone()
+                if not atual:
+                    raise ValueError("Usuário não encontrado ou inativo.")
+                email_anterior = (atual[2] or "").strip()
+
+                cur.execute(
+                    """
+                    UPDATE usuarios
+                       SET email = %s,
+                           email_confirmado = true
+                     WHERE id = %s;
+                    """,
+                    (email_norm, int(user_id)),
+                )
+                cur.execute(
+                    "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'troca_email' AND usado_em IS NULL;",
+                    (int(user_id),),
+                )
+                conn.commit()
+        invalidar_cache_usuario(user_id)
+        return {
+            "id": int(user_id),
+            "username": atual[0],
+            "nome_completo": atual[1] or atual[0],
+            "email_anterior": email_anterior,
+            "email_novo": email_norm,
+            "supabase_auth_id": atual[3] or "",
+        }
+    except ValueError:
+        raise
+    except psycopg2.IntegrityError:
+        raise ValueError("Este endereço de e-mail já está vinculado a outra conta.")
+    except Exception as e:
+        log.error(f"Erro ao atualizar e-mail do usuário ID={user_id}: {e}")
+        raise
+
+
+def atualizar_telefone_usuario(user_id: int, telefone_raw: str | None) -> dict:
+    """Valida, normaliza e atualiza o telefone do próprio usuário em Minha Conta."""
+    _garantir_coluna_permissoes()
+    telefone_novo = _validar_telefone(telefone_raw, obrigatorio=False)
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT username, nome_completo, COALESCE(email, ''), COALESCE(telefone, ''), COALESCE(supabase_auth_id, '') FROM usuarios WHERE id = %s AND ativo = true;",
+                    (int(user_id),),
+                )
+                atual = cur.fetchone()
+                if not atual:
+                    raise ValueError("Usuário não encontrado ou inativo.")
+                telefone_anterior = (atual[3] or "").strip()
+                if telefone_anterior == telefone_novo:
+                    raise ValueError("O número de telefone informado é igual ao atual.")
+
+                cur.execute(
+                    "UPDATE usuarios SET telefone = %s WHERE id = %s;",
+                    (telefone_novo or None, int(user_id)),
+                )
+                conn.commit()
+        invalidar_cache_usuario(user_id)
+        return {
+            "id": int(user_id),
+            "username": atual[0],
+            "nome_completo": atual[1] or atual[0],
+            "email": (atual[2] or "").strip(),
+            "telefone_anterior": telefone_anterior,
+            "telefone_novo": telefone_novo,
+            "supabase_auth_id": atual[4] or "",
+        }
+    except ValueError:
+        raise
+    except Exception as e:
+        log.error(f"Erro ao atualizar telefone do usuário ID={user_id}: {e}")
+        raise
+
+
+# ── Verificações OTP (Supabase Auth + Controle de Tentativas/Expiração) ──────
+
+_TIPOS_OTP_VALIDOS = {"reset_senha", "confirmar_cadastro", "troca_email"}
+
 
 def _hash_token_recuperacao(token_raw: str) -> str:
-    """Gera o hash SHA-256 hexadecimal do token de recuperação para armazenamento seguro no banco."""
+    """Gera o hash SHA-256 hexadecimal do token/challenge para armazenamento seguro no banco."""
     return hashlib.sha256((token_raw or "").strip().encode("utf-8")).hexdigest()
 
+
+def gerar_hash_otp_dev(challenge_id: str, codigo_otp: str) -> str:
+    """Gera HMAC-SHA256 de um código OTP apenas para fallback em modo desenvolvimento (FLASK_DEBUG=1)."""
+    chave = (config.SECRET_KEY or "dev-secret").encode("utf-8")
+    msg = f"{challenge_id}:{codigo_otp}".encode("utf-8")
+    return hmac.new(chave, msg, hashlib.sha256).hexdigest()
+
+
+def verificar_hash_otp_dev(challenge_id: str, codigo_otp: str, hash_salvo: str) -> bool:
+    """Compara em tempo constante o código OTP no fallback de desenvolvimento."""
+    if not hash_salvo:
+        return False
+    esperado = gerar_hash_otp_dev(challenge_id, codigo_otp)
+    return hmac.compare_digest(esperado, str(hash_salvo))
+
+
+def criar_desafio_otp(
+    usuario_id: int,
+    tipo: str,
+    email_destino: str,
+    ip_solicitante: str = "",
+    minutos_validade: int = 10,
+    max_tentativas: int = 5,
+    otp_dev_codigo: str | None = None,
+) -> dict:
+    """
+    Cria um desafio de verificação OTP na tabela verificacoes_conta_otp.
+    Invalida desafios anteriores abertos do mesmo usuário/tipo e limpa registros antigos.
+    Nunca grava o código OTP em texto plano.
+    """
+    _garantir_coluna_permissoes()
+    if tipo not in _TIPOS_OTP_VALIDOS:
+        raise ValueError("Tipo de desafio OTP inválido.")
+    email_norm = _validar_email(email_destino, obrigatorio=True)
+    minutos = max(3, min(int(minutos_validade or 10), 60))
+    limite = max(3, min(int(max_tentativas or 5), 10))
+
+    challenge_id = secrets.token_urlsafe(32)
+    challenge_hash = _hash_token_recuperacao(challenge_id)
+    otp_dev_hash = gerar_hash_otp_dev(challenge_id, otp_dev_codigo) if otp_dev_codigo else None
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE verificacoes_conta_otp
+                   SET usado_em = now()
+                 WHERE usuario_id = %s AND tipo = %s AND usado_em IS NULL;
+                """,
+                (int(usuario_id), tipo),
+            )
+            cur.execute(
+                """
+                DELETE FROM verificacoes_conta_otp
+                 WHERE expira_em < (now() - interval '7 days');
+                """
+            )
+            cur.execute(
+                """
+                INSERT INTO verificacoes_conta_otp (
+                    challenge_hash, usuario_id, tipo, email_destino, otp_dev_hash,
+                    tentativas, max_tentativas, expira_em, ip_solicitante
+                )
+                VALUES (%s, %s, %s, %s, %s, 0, %s, now() + (%s * interval '1 minute'), %s)
+                RETURNING id;
+                """,
+                (
+                    challenge_hash,
+                    int(usuario_id),
+                    tipo,
+                    email_norm,
+                    otp_dev_hash,
+                    limite,
+                    minutos,
+                    (ip_solicitante or "")[:64],
+                ),
+            )
+            desafio_db_id = cur.fetchone()[0]
+            conn.commit()
+    return {
+        "id": desafio_db_id,
+        "challenge_id": challenge_id,
+        "usuario_id": int(usuario_id),
+        "tipo": tipo,
+        "email_destino": email_norm,
+        "expira_minutos": minutos,
+        "max_tentativas": limite,
+    }
+
+
+def obter_desafio_otp_ativo(challenge_id: str, tipo: str) -> dict | None:
+    """Retorna os dados do desafio OTP ativo (não usado, não expirado, usuário ativo) ou None."""
+    _garantir_coluna_permissoes()
+    challenge_id = (challenge_id or "").strip()
+    if not challenge_id or len(challenge_id) < 16 or tipo not in _TIPOS_OTP_VALIDOS:
+        return None
+    challenge_hash = _hash_token_recuperacao(challenge_id)
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT v.id, v.usuario_id, v.tipo, v.email_destino, v.otp_dev_hash,
+                           v.tentativas, v.max_tentativas, v.expira_em, v.verificado_em,
+                           u.username, u.nome_completo, COALESCE(u.supabase_auth_id, '')
+                    FROM verificacoes_conta_otp v
+                    JOIN usuarios u ON u.id = v.usuario_id
+                    WHERE v.challenge_hash = %s
+                      AND v.tipo = %s
+                      AND v.usado_em IS NULL
+                      AND v.expira_em > now()
+                      AND u.ativo = true
+                    LIMIT 1;
+                    """,
+                    (challenge_hash, tipo),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return {
+                    "id": row[0],
+                    "usuario_id": row[1],
+                    "tipo": row[2],
+                    "email_destino": row[3],
+                    "otp_dev_hash": row[4],
+                    "tentativas": int(row[5] or 0),
+                    "max_tentativas": int(row[6] or 5),
+                    "expira_em": row[7],
+                    "verificado_em": row[8],
+                    "username": row[9],
+                    "nome_completo": row[10] or row[9],
+                    "supabase_auth_id": row[11] or "",
+                }
+    except Exception as e:
+        log.error(f"Erro ao obter desafio OTP ativo: {e}")
+        return None
+
+
+def registrar_falha_otp(challenge_id: str) -> dict:
+    """Incrementa atomicamente as tentativas de erro de um desafio OTP e o invalida ao atingir o limite."""
+    _garantir_coluna_permissoes()
+    challenge_hash = _hash_token_recuperacao(challenge_id)
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE verificacoes_conta_otp
+                       SET tentativas = tentativas + 1,
+                           usado_em = CASE WHEN (tentativas + 1) >= max_tentativas THEN now() ELSE usado_em END
+                     WHERE challenge_hash = %s AND usado_em IS NULL
+                 RETURNING tentativas, max_tentativas, usado_em IS NOT NULL;
+                    """,
+                    (challenge_hash,),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                if not row:
+                    return {"tentativas": 0, "restantes": 0, "bloqueado": True}
+                tentativas, max_t, bloqueado = int(row[0]), int(row[1]), bool(row[2])
+                return {
+                    "tentativas": tentativas,
+                    "restantes": max(0, max_t - tentativas),
+                    "bloqueado": bloqueado,
+                }
+    except Exception as e:
+        log.error(f"Erro ao registrar falha de OTP: {e}")
+        return {"tentativas": 0, "restantes": 0, "bloqueado": True}
+
+
+def marcar_desafio_otp_verificado(
+    challenge_id: str,
+    emitir_reset_token: bool = False,
+    minutos_reset: int = 10,
+) -> str | None:
+    """
+    Marca o desafio OTP como verificado.
+    - Para 'reset_senha' (emitir_reset_token=True): gera e persiste hash de reset_token curto de uso único.
+    - Para 'confirmar_cadastro' / 'troca_email' (emitir_reset_token=False): consome imediatamente (usado_em = now()).
+    """
+    _garantir_coluna_permissoes()
+    challenge_hash = _hash_token_recuperacao(challenge_id)
+    reset_token = secrets.token_urlsafe(32) if emitir_reset_token else None
+    reset_token_hash = _hash_token_recuperacao(reset_token) if reset_token else None
+    minutos = max(5, min(int(minutos_reset or 10), 30))
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if emitir_reset_token:
+                cur.execute(
+                    """
+                    UPDATE verificacoes_conta_otp
+                       SET verificado_em = now(),
+                           reset_token_hash = %s,
+                           reset_expira_em = now() + (%s * interval '1 minute')
+                     WHERE challenge_hash = %s
+                       AND usado_em IS NULL
+                       AND expira_em > now()
+                 RETURNING id;
+                    """,
+                    (reset_token_hash, minutos, challenge_hash),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE verificacoes_conta_otp
+                       SET verificado_em = now(),
+                           usado_em = now()
+                     WHERE challenge_hash = %s
+                       AND usado_em IS NULL
+                       AND expira_em > now()
+                 RETURNING id;
+                    """,
+                    (challenge_hash,),
+                )
+            if not cur.fetchone():
+                raise ValueError("Desafio de verificação inválido ou expirado.")
+            conn.commit()
+    return reset_token
+
+
+def validar_reset_token_otp(reset_token: str) -> dict | None:
+    """Valida o token temporário emitido após confirmação do OTP para liberar a etapa de nova senha."""
+    _garantir_coluna_permissoes()
+    reset_token = (reset_token or "").strip()
+    if not reset_token or len(reset_token) < 16:
+        return None
+    reset_hash = _hash_token_recuperacao(reset_token)
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT v.id, u.id, u.username, u.nome_completo, COALESCE(u.email, '')
+                    FROM verificacoes_conta_otp v
+                    JOIN usuarios u ON u.id = v.usuario_id
+                    WHERE v.reset_token_hash = %s
+                      AND v.tipo = 'reset_senha'
+                      AND v.verificado_em IS NOT NULL
+                      AND v.usado_em IS NULL
+                      AND v.reset_expira_em > now()
+                      AND u.ativo = true
+                    LIMIT 1;
+                    """,
+                    (reset_hash,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+                return {
+                    "desafio_id": row[0],
+                    "usuario_id": row[1],
+                    "username": row[2],
+                    "nome_completo": row[3] or row[2],
+                    "email": row[4] or "",
+                }
+    except Exception as e:
+        log.error(f"Erro ao validar reset_token OTP: {e}")
+        return None
+
+
+def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str) -> dict:
+    """
+    Consome atomicamente o reset_token OTP (FOR UPDATE), atualiza senha_hash (bcrypt cost 12),
+    incrementa session_version e invalida desafios/tokens antigos do usuário.
+    """
+    _garantir_coluna_permissoes()
+    reset_token = (reset_token or "").strip()
+    if not reset_token or len(reset_token) < 16:
+        raise ValueError("Sessão de redefinição inválida ou expirada. Solicite um novo código.")
+
+    novo_hash = _hash_senha(nova_senha)
+    reset_hash = _hash_token_recuperacao(reset_token)
+
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT v.id, u.id, u.username, u.nome_completo, COALESCE(u.email, '')
+                    FROM verificacoes_conta_otp v
+                    JOIN usuarios u ON u.id = v.usuario_id
+                    WHERE v.reset_token_hash = %s
+                      AND v.tipo = 'reset_senha'
+                      AND v.verificado_em IS NOT NULL
+                      AND v.usado_em IS NULL
+                      AND v.reset_expira_em > now()
+                      AND u.ativo = true
+                    FOR UPDATE OF v
+                    LIMIT 1;
+                    """,
+                    (reset_hash,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    raise ValueError("Esta sessão de redefinição expirou ou já foi utilizada. Solicite um novo código.")
+
+                desafio_id, user_id, username, nome_completo, email = row[0], row[1], row[2], row[3] or row[2], row[4] or ""
+
+                cur.execute(
+                    """
+                    UPDATE verificacoes_conta_otp
+                       SET usado_em = now()
+                     WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;
+                    """,
+                    (user_id,),
+                )
+                cur.execute(
+                    """
+                    UPDATE tokens_recuperacao_senha
+                       SET usado_em = now()
+                     WHERE usuario_id = %s AND usado_em IS NULL;
+                    """,
+                    (user_id,),
+                )
+                cur.execute(
+                    """
+                    UPDATE usuarios
+                       SET senha_hash = %s,
+                           email_confirmado = true,
+                           session_version = COALESCE(session_version, 1) + 1
+                     WHERE id = %s;
+                    """,
+                    (novo_hash, user_id),
+                )
+                conn.commit()
+                invalidar_cache_usuario(user_id)
+                return {
+                    "usuario_id": user_id,
+                    "username": username,
+                    "nome_completo": nome_completo,
+                    "email": email,
+                    "desafio_id": desafio_id,
+                }
+    except ValueError:
+        raise
+    except Exception as e:
+        log.error(f"Erro ao consumir reset_token OTP e redefinir senha: {e}")
+        raise
+
+
+# ── Rate Limiting e Bloqueio Progressivo Persistente (PostgreSQL) ────────────
+
+def consumir_rate_limit_pg(chave: str, max_tentativas: int, janela_segundos: int) -> dict:
+    """
+    Incrementa atomicamente um bucket de rate limit na tabela public.rate_limits via UPSERT.
+    Garante consistência entre múltiplos workers Gunicorn mesmo sem Redis.
+    """
+    _garantir_coluna_permissoes()
+    janela = max(1, int(janela_segundos))
+    limite = max(1, int(max_tentativas))
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO rate_limits (chave, contagem, expira_em, atualizado_em)
+                VALUES (%s, 1, now() + (%s * interval '1 second'), now())
+                ON CONFLICT (chave) DO UPDATE
+                SET contagem = CASE
+                        WHEN rate_limits.expira_em <= now() THEN 1
+                        ELSE rate_limits.contagem + 1
+                    END,
+                    expira_em = CASE
+                        WHEN rate_limits.expira_em <= now() THEN now() + (%s * interval '1 second')
+                        ELSE rate_limits.expira_em
+                    END,
+                    atualizado_em = now()
+                RETURNING contagem,
+                          GREATEST(1, CEIL(EXTRACT(EPOCH FROM (expira_em - now())))::integer),
+                          FLOOR(EXTRACT(EPOCH FROM expira_em))::bigint;
+                """,
+                (chave, janela, janela),
+            )
+            contagem, retry_after, reset_epoch = cur.fetchone()
+            # Limpeza probabilística (~2%) para evitar acúmulo de registros antigos
+            if secrets.randbelow(50) == 0:
+                cur.execute(
+                    "DELETE FROM rate_limits WHERE expira_em < (now() - interval '1 hour') AND (bloqueado_ate IS NULL OR bloqueado_ate < now());"
+                )
+            conn.commit()
+    permitido = int(contagem) <= limite
+    return {
+        "permitido": permitido,
+        "contagem": int(contagem),
+        "limite": limite,
+        "restante": max(0, limite - int(contagem)),
+        "retry_after": 0 if permitido else int(retry_after),
+        "reset_epoch": int(reset_epoch),
+    }
+
+
+def verificar_lockout_pg(chave: str) -> int:
+    """Retorna os segundos restantes de bloqueio progressivo ativo no PostgreSQL (0 se livre)."""
+    _garantir_coluna_permissoes()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT GREATEST(0, CEIL(EXTRACT(EPOCH FROM (bloqueado_ate - now())))::integer)
+                FROM rate_limits
+                WHERE chave = %s AND bloqueado_ate IS NOT NULL AND bloqueado_ate > now()
+                LIMIT 1;
+                """,
+                (chave,),
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row and row[0] else 0
+
+
+def registrar_falha_lockout_pg(
+    chave: str,
+    janela_segundos: int,
+    degraus: list[tuple[int, int]],
+) -> dict:
+    """
+    Incrementa falhas consecutivas e aplica bloqueio progressivo (bloqueado_ate)
+    conforme lista de degraus [(min_falhas, segundos_bloqueio), ...].
+    """
+    _garantir_coluna_permissoes()
+    janela = max(60, int(janela_segundos))
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO rate_limits (chave, contagem, expira_em, atualizado_em)
+                VALUES (%s, 1, now() + (%s * interval '1 second'), now())
+                ON CONFLICT (chave) DO UPDATE
+                SET contagem = CASE
+                        WHEN rate_limits.expira_em <= now() THEN 1
+                        ELSE rate_limits.contagem + 1
+                    END,
+                    expira_em = CASE
+                        WHEN rate_limits.expira_em <= now() THEN now() + (%s * interval '1 second')
+                        ELSE GREATEST(rate_limits.expira_em, now() + (%s * interval '1 second'))
+                    END,
+                    atualizado_em = now()
+                RETURNING contagem;
+                """,
+                (chave, janela, janela, janela),
+            )
+            contagem = int(cur.fetchone()[0])
+
+            bloqueio_seg = 0
+            for min_falhas, duracao in sorted(degraus, key=lambda x: x[0]):
+                if contagem >= min_falhas:
+                    bloqueio_seg = max(bloqueio_seg, int(duracao))
+
+            if bloqueio_seg > 0:
+                cur.execute(
+                    """
+                    UPDATE rate_limits
+                       SET bloqueado_ate = GREATEST(
+                               COALESCE(bloqueado_ate, now()),
+                               now() + (%s * interval '1 second')
+                           ),
+                           atualizado_em = now()
+                     WHERE chave = %s;
+                    """,
+                    (bloqueio_seg, chave),
+                )
+            conn.commit()
+    return {"falhas": contagem, "bloqueio_segundos": bloqueio_seg}
+
+
+def limpar_rate_limit_pg(chave: str) -> None:
+    """Remove um bucket de rate limit / lockout do PostgreSQL."""
+    _garantir_coluna_permissoes()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM rate_limits WHERE chave = %s;", (chave,))
+            conn.commit()
+
+
+# ── Recuperação de Senha Legada por Link de E-mail (mantida para compatibilidade)
 
 def criar_token_recuperacao_senha(
     identificador: str,

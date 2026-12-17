@@ -23,6 +23,27 @@
     if (err && err.classList.contains("campo-erro-msg")) err.remove();
   }
 
+  function validarRecaptchaFormulario(form) {
+    const widget = form.querySelector(".g-recaptcha");
+    if (!widget) return true;
+    const errEl = document.getElementById("recaptcha-erro");
+    if (typeof window.grecaptcha !== "undefined" && typeof window.grecaptcha.getResponse === "function") {
+      const resp = (window.grecaptcha.getResponse() || "").trim();
+      if (!resp) {
+        if (errEl) {
+          errEl.textContent = "Confirme que você não é um robô marcando o reCAPTCHA.";
+          errEl.hidden = false;
+        }
+        return false;
+      }
+    }
+    if (errEl) {
+      errEl.textContent = "";
+      errEl.hidden = true;
+    }
+    return true;
+  }
+
   // ── Tela de Login ──────────────────────────────────────────────────────────
   const formLogin = document.getElementById("form-login");
   if (formLogin) {
@@ -61,9 +82,10 @@
         mostrarErroAuth(inputSenha, "Informe sua senha de acesso.");
         primeiroErro = primeiroErro || inputSenha;
       }
-      if (primeiroErro) {
+      const recOk = validarRecaptchaFormulario(formLogin);
+      if (primeiroErro || !recOk) {
         e.preventDefault();
-        primeiroErro.focus();
+        if (primeiroErro) primeiroErro.focus();
         return;
       }
       const btn = document.getElementById("btn-login");
@@ -74,7 +96,7 @@
     });
   }
 
-  // ── Tela de Solicitação de Recuperação de Senha ────────────────────────────
+  // ── Tela de Solicitação de Recuperação de Senha (OTP) ─────────────────────
   const formSolicitar = document.getElementById("form-solicitar");
   if (formSolicitar) {
     const inpId = document.getElementById("identificador");
@@ -82,18 +104,143 @@
       inpId.addEventListener("input", () => limparErroAuth(inpId));
     }
     formSolicitar.addEventListener("submit", (e) => {
+      let ok = true;
       if (inpId && !inpId.value.trim()) {
-        e.preventDefault();
         mostrarErroAuth(inpId, "Informe seu e-mail cadastrado ou nome de usuário.");
         inpId.focus();
+        ok = false;
+      }
+      if (!validarRecaptchaFormulario(formSolicitar)) {
+        ok = false;
+      }
+      if (!ok) {
+        e.preventDefault();
         return;
       }
       const btn = document.getElementById("btn-submit-reset");
       if (btn) {
         btn.disabled = true;
-        btn.textContent = "Processando...";
+        btn.textContent = "Enviando código...";
       }
     });
+  }
+
+  // ── Tela de Verificação de Código OTP (6 dígitos) ─────────────────────────
+  const formOtp = document.getElementById("form-verificar-otp");
+  if (formOtp) {
+    const inputsOtp = Array.from(formOtp.querySelectorAll(".otp-digit"));
+    const hiddenOtp = document.getElementById("codigo_otp");
+    const erroOtp = document.getElementById("otp-erro-inline");
+
+    const sincronizarOtp = () => {
+      const codigo = inputsOtp.map((i) => (i.value || "").replace(/\D/g, "").slice(0, 1)).join("");
+      if (hiddenOtp) hiddenOtp.value = codigo;
+      return codigo;
+    };
+
+    const limparErroOtp = () => {
+      inputsOtp.forEach((i) => i.classList.remove("campo-invalido"));
+      if (erroOtp) {
+        erroOtp.textContent = "";
+        erroOtp.hidden = true;
+      }
+    };
+
+    const distribuirDigitos = (texto, idxInicial) => {
+      const digitos = String(texto || "").replace(/\D/g, "").slice(0, inputsOtp.length);
+      if (!digitos) return;
+      for (let i = 0; i < digitos.length && idxInicial + i < inputsOtp.length; i += 1) {
+        inputsOtp[idxInicial + i].value = digitos[i];
+      }
+      const proximo = Math.min(idxInicial + digitos.length, inputsOtp.length - 1);
+      inputsOtp[proximo].focus();
+      inputsOtp[proximo].select();
+      sincronizarOtp();
+      limparErroOtp();
+    };
+
+    inputsOtp.forEach((input, idx) => {
+      input.addEventListener("input", () => {
+        const limpo = (input.value || "").replace(/\D/g, "");
+        if (limpo.length > 1) {
+          distribuirDigitos(limpo, idx);
+          return;
+        }
+        input.value = limpo;
+        sincronizarOtp();
+        limparErroOtp();
+        if (limpo && idx < inputsOtp.length - 1) {
+          inputsOtp[idx + 1].focus();
+        }
+      });
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Backspace" && !input.value && idx > 0) {
+          inputsOtp[idx - 1].value = "";
+          inputsOtp[idx - 1].focus();
+          sincronizarOtp();
+          e.preventDefault();
+        } else if (e.key === "ArrowLeft" && idx > 0) {
+          inputsOtp[idx - 1].focus();
+          e.preventDefault();
+        } else if (e.key === "ArrowRight" && idx < inputsOtp.length - 1) {
+          inputsOtp[idx + 1].focus();
+          e.preventDefault();
+        }
+      });
+
+      input.addEventListener("paste", (e) => {
+        const texto = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+        const digitos = texto.replace(/\D/g, "");
+        if (digitos) {
+          e.preventDefault();
+          distribuirDigitos(digitos, digitos.length >= inputsOtp.length ? 0 : idx);
+        }
+      });
+    });
+
+    formOtp.addEventListener("submit", (e) => {
+      const codigo = sincronizarOtp();
+      if (!/^\d{6}$/.test(codigo)) {
+        e.preventDefault();
+        inputsOtp.forEach((i) => i.classList.add("campo-invalido"));
+        if (erroOtp) {
+          erroOtp.textContent = "Digite todos os 6 dígitos numéricos enviados para seu e-mail.";
+          erroOtp.hidden = false;
+        }
+        const primeiroVazio = inputsOtp.find((i) => !i.value) || inputsOtp[0];
+        if (primeiroVazio) primeiroVazio.focus();
+        return;
+      }
+      const btn = document.getElementById("btn-submit-otp");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Verificando...";
+      }
+    });
+
+    // Cronômetro regressivo de reenvio
+    const btnReenviar = document.getElementById("btn-reenviar-otp");
+    if (btnReenviar) {
+      let restante = parseInt(btnReenviar.dataset.cooldownRestante || "0", 10) || 0;
+      const atualizarBotaoReenvio = () => {
+        if (restante > 0) {
+          btnReenviar.disabled = true;
+          btnReenviar.textContent = `Reenviar em ${restante}s`;
+        } else {
+          btnReenviar.disabled = false;
+          btnReenviar.textContent = "Reenviar código";
+        }
+      };
+      atualizarBotaoReenvio();
+      if (restante > 0) {
+        const timer = window.setInterval(() => {
+          restante -= 1;
+          atualizarBotaoReenvio();
+          if (restante <= 0) window.clearInterval(timer);
+        }, 1000);
+      }
+    }
   }
 
   // ── Tela de Redefinição de Senha ───────────────────────────────────────────
