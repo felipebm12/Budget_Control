@@ -18,6 +18,7 @@ from psycopg2 import extensions as _pg_ext
 from psycopg2 import pool
 import bcrypt
 import config
+import password_validation
 
 
 log = logging.getLogger(__name__)
@@ -1652,10 +1653,27 @@ def verificar_senha_dummy(senha_plain: str) -> None:
         pass
 
 
-def _hash_senha(nova_senha: str) -> str:
-    """Gera hash bcrypt (cost 12) após validar o tamanho mínimo."""
+def _hash_senha(nova_senha: str, username: str = "", nome_completo: str = "") -> str:
+    """
+    Gera hash bcrypt (cost 12) após validar complexidade da senha.
+
+    Args:
+        nova_senha: Senha em texto plano a ser validada e hasheada
+        username: (Opcional) Nome de usuário para validação extra
+        nome_completo: (Opcional) Nome completo para validação extra
+
+    Raises:
+        ValueError: Se a senha não atender aos critérios de complexidade
+    """
+    # Validação retrocompatível de comprimento mínimo (nunca rejeitar senhas legais existentes)
     if len(nova_senha) < 8:
         raise ValueError("A nova senha deve ter pelo menos 8 caracteres.")
+
+    # Validação de complexidade (10+ caracteres, números, especiais obrigatórios)
+    valida, msg_erro = password_validation.validar_senha_segura(nova_senha, username, nome_completo)
+    if not valida:
+        raise ValueError(msg_erro)
+
     return bcrypt.hashpw(nova_senha.encode("utf-8"), bcrypt.gensalt(12)).decode("utf-8")
 
 

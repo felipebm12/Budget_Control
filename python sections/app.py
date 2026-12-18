@@ -28,6 +28,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import config
 import database
 import report
+import password_validation
 
 # ── Pastas do projeto ────────────────────────────────────────────────────────
 _DIR_SCRIPT = Path(__file__).resolve().parent
@@ -1866,12 +1867,12 @@ def esqueci_senha_nova_senha():
 
     nova_senha = request.form.get("nova_senha") or ""
     confirmar = request.form.get("confirmar_senha") or ""
-    if not nova_senha or len(nova_senha) < 8:
+    if not nova_senha:
         return render_template(
             "redefinir_senha.html",
             modo="redefinir",
             usuario=dados_reset,
-            erro="A nova senha deve ter pelo menos 8 caracteres.",
+            erro="Preencha o campo de nova senha.",
         ), 400
     if nova_senha != confirmar:
         return render_template(
@@ -1879,6 +1880,16 @@ def esqueci_senha_nova_senha():
             modo="redefinir",
             usuario=dados_reset,
             erro="A nova senha e a confirmação não conferem.",
+        ), 400
+
+    # Validar complexidade da nova senha
+    validacao = password_validation.validar_senha_complexidade(nova_senha)
+    if not validacao["valida"]:
+        return render_template(
+            "redefinir_senha.html",
+            modo="redefinir",
+            usuario=dados_reset,
+            erro=validacao["erros"][0] if validacao["erros"] else "Senha fraca ou inválida.",
         ), 400
 
     try:
@@ -1923,6 +1934,44 @@ def logout():
     return redirect(url_for("login"))
 
 
+@app.route("/api/validar-senha", methods=["GET"])
+def api_validar_senha():
+    """
+    Endpoint de validação em tempo real de senhas (não autenticado).
+    Usado pelo frontend para feedback visual de força durante digitação.
+
+    Parâmetro query:
+      ?senha=SenhaExemplo123@abc
+
+    Retorna JSON:
+      {
+        "valida": bool,
+        "forca": 0-100,
+        "erros": ["Descrição do erro 1", ...],
+        "sugestoes": ["Sugestão 1", ...]
+      }
+    """
+    senha = (request.args.get("senha") or "").strip()
+
+    # Rate limit: máximo 30 validações por IP a cada 60 segundos
+    ip_cliente = _obter_ip_cliente()
+    chave_rl = f"validar_senha_ip:{ip_cliente}"
+    rl = _avaliar_rate_limit(chave_rl, max_tentativas=30, janela_segundos=60, persistente=False)
+    if not rl["permitido"]:
+        return jsonify({"erro": "Muitas validações. Aguarde antes de tentar novamente."}), 429
+
+    if not senha:
+        return jsonify({
+            "valida": False,
+            "forca": 0,
+            "erros": ["Preencha o campo de senha."],
+            "sugestoes": [],
+        }), 200
+
+    validacao = password_validation.validar_senha_complexidade(senha)
+    return jsonify(validacao), 200
+
+
 @app.route("/api/trocar-senha", methods=["POST"])
 @login_required
 def api_trocar_senha():
@@ -1943,13 +1992,20 @@ def api_trocar_senha():
         return jsonify({"erro": "Preencha todos os campos."}), 400
     if nova_senha != confirmar:
         return jsonify({"erro": "A nova senha e a confirmação não conferem."}), 400
-    if len(nova_senha) < 8:
-        return jsonify({"erro": "A nova senha deve ter pelo menos 8 caracteres."}), 400
 
     usuario_data = database.buscar_usuario_por_username(current_user.username)
     if not usuario_data or not database.verificar_senha(senha_atual, usuario_data["senha_hash"]):
         _registrar_evento_seguranca("password_change_failed", f"user=\"{current_user.username[:60]}\"")
         return jsonify({"erro": "Senha atual incorreta."}), 403
+
+    # Validar complexidade da nova senha antes de processar
+    validacao = password_validation.validar_senha_complexidade(nova_senha)
+    if not validacao["valida"]:
+        return jsonify({
+            "erro": validacao["erros"][0] if validacao["erros"] else "Senha fraca ou inválida.",
+            "sugestoes": validacao["sugestoes"],
+            "forca": validacao["forca"],
+        }), 400
 
     try:
         database.trocar_senha(int(current_user.id), nova_senha)

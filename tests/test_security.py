@@ -757,6 +757,115 @@ class SecurityVerificationSuite(unittest.TestCase):
             self.assertEqual(statuses, [200, 200, 200, 429])
             self.assertTrue(int(last_resp.headers.get("Retry-After", "0")) > 0)
 
+    def test_22_password_complexity_validation(self):
+        """Testes de validação de complexidade de senha (10+ chars, números, especiais)."""
+        import password_validation
+
+        # 1. Senha muito curta (< 10 chars) -> inválida
+        resultado_curta = password_validation.validar_senha_complexidade("Abc@123")
+        self.assertFalse(resultado_curta["valida"])
+        self.assertTrue(any("10 caracteres" in e for e in resultado_curta["erros"]))
+
+        # 2. Senha sem números -> inválida
+        resultado_sem_num = password_validation.validar_senha_complexidade("SenhaAbcDef@")
+        self.assertFalse(resultado_sem_num["valida"])
+        self.assertTrue(any("número" in e for e in resultado_sem_num["erros"]))
+
+        # 3. Senha sem caracteres especiais -> inválida
+        resultado_sem_esp = password_validation.validar_senha_complexidade("SenhaAbcDef123")
+        self.assertFalse(resultado_sem_esp["valida"])
+        self.assertTrue(any("especial" in e for e in resultado_sem_esp["erros"]))
+
+        # 4. Senha válida com 10 chars, número e especial -> válida
+        resultado_ok = password_validation.validar_senha_complexidade("Abc@123def")
+        self.assertTrue(resultado_ok["valida"])
+        self.assertEqual(len(resultado_ok["erros"]), 0)
+        self.assertGreater(resultado_ok["forca"], 0)
+        self.assertLessEqual(resultado_ok["forca"], 100)
+
+        # 5. Senha forte com 15+ chars, múltiplas complexidades -> forca alta
+        resultado_forte = password_validation.validar_senha_complexidade("SenhaSegura@123MuitoFort")
+        self.assertTrue(resultado_forte["valida"])
+        self.assertGreater(resultado_forte["forca"], 70)
+
+        # 6. Senha com username integrado -> inválida com wrapper retrocompatível
+        valida, msg = password_validation.validar_senha_segura("admin@123abc", username="admin")
+        self.assertFalse(valida)
+        self.assertIn("nome de usuário", msg.lower())
+
+    def test_23_password_validation_endpoints(self):
+        """Testes dos endpoints de validação e troca de senha."""
+        # 1. Endpoint GET /api/validar-senha com senha fraca -> retorna erros
+        r_fraca = self.client.get(
+            "/api/validar-senha?senha=Fracooo",
+            base_url=self.https_url,
+        )
+        self.assertEqual(r_fraca.status_code, 200)
+        data = r_fraca.get_json()
+        self.assertFalse(data["valida"])
+        self.assertGreater(len(data["erros"]), 0)
+        self.assertGreater(len(data["sugestoes"]), 0)
+
+        # 2. Endpoint GET /api/validar-senha com senha válida -> retorna valida=true
+        r_ok = self.client.get(
+            "/api/validar-senha?senha=Senha@123Forte",
+            base_url=self.https_url,
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        data_ok = r_ok.get_json()
+        self.assertTrue(data_ok["valida"])
+        self.assertEqual(len(data_ok["erros"]), 0)
+        self.assertGreaterEqual(data_ok["forca"], 50)
+
+        # 3. POST /api/trocar-senha com senha fraca -> retorna erro 400
+        csrf = self._autenticar(self.user_row, "UsuarioForte#2026")
+        with patch.object(database, "buscar_usuario_por_username", return_value=self.user_row), \
+             patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.user_row):
+            r_fraca_change = self.client.post(
+                "/api/trocar-senha",
+                json={"senha_atual": "UsuarioForte#2026", "nova_senha": "Curta", "confirmar": "Curta"},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_fraca_change.status_code, 400)
+            data_change = r_fraca_change.get_json()
+            self.assertIn("erro", data_change)
+            self.assertIn("sugestoes", data_change)
+
+        # 4. POST /api/trocar-senha com senha válida e confirmar correto -> sucesso
+        with patch.object(database, "buscar_usuario_por_username", return_value=self.user_row), \
+             patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.user_row), \
+             patch.object(database, "trocar_senha"), \
+             patch.object(app_module, "_enviar_notificacao_senha_alterada_async"):
+            r_ok_change = self.client.post(
+                "/api/trocar-senha",
+                json={"senha_atual": "UsuarioForte#2026", "nova_senha": "NovaSenha@123", "confirmar": "NovaSenha@123"},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_ok_change.status_code, 200)
+            data_ok_change = r_ok_change.get_json()
+            self.assertTrue(data_ok_change.get("sucesso", False))
+
+    def test_24_password_hash_with_validation(self):
+        """Teste que _hash_senha agora valida complexidade."""
+        # 1. Senha < 10 chars -> ValueError
+        with self.assertRaises(ValueError):
+            database._hash_senha("Abc@12")
+
+        # 2. Senha sem número -> ValueError
+        with self.assertRaises(ValueError):
+            database._hash_senha("SenhaAbcDef@")
+
+        # 3. Senha sem especial -> ValueError
+        with self.assertRaises(ValueError):
+            database._hash_senha("SenhaAbcDef123")
+
+        # 4. Senha válida -> retorna hash bcrypt válido
+        h = database._hash_senha("SenhaValida@123")
+        self.assertTrue(h.startswith("$2b$12$"))
+        self.assertTrue(database.verificar_senha("SenhaValida@123", h))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
