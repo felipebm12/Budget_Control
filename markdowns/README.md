@@ -85,6 +85,8 @@ Budget_Control/
 │   ├── add_usuarios.sql           # Migração de usuários, e-mail, permissões e tokens de recuperação
 │   ├── inserts.sql
 │   ├── migrationwithupdates.sql   # Tabelas base, constraints e triggers
+│   ├── migration_otp_conta_ratelimit.sql # OTP, telefone, conta e rate limits
+│   ├── migration_runtime_least_privilege.sql # Role interna e grants de runtime
 │   ├── rollbacksec.sql            # Script de reversão
 │   ├── security_hardening_rls.sql # Ativação de Row Level Security (RLS) nas 11 tabelas
 │   └── teste.sql
@@ -177,6 +179,7 @@ pip install -r requirements.txt
 ### 4. Configurar `.env`
 Copie [`.env.example`](../.env.example) para `.env` na raiz do projeto (ou em `python sections/.env`) e preencha os valores reais:
 - **Segredos de servidor:** `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `SECRET_KEY` (mínimo 32 caracteres em produção), `SMTP_*`.
+- **Role de banco em produção:** `DB_USER` deve ser um login dedicado membro de `budgetcontrol_app`. O login e a senha são provisionados no provedor e mantidos no secret manager. Não use `postgres` ou role com `BYPASSRLS` no runtime.
 - **Supabase Auth (OTP de 6 dígitos):** `SUPABASE_URL`, `SUPABASE_ANON_KEY` (ou `SUPABASE_PUBLISHABLE_KEY`), `SUPABASE_SERVICE_ROLE_KEY` (ou `SUPABASE_SECRET_KEY`).
 - **Google reCAPTCHA v2 Checkbox:** `RECAPTCHA_ENABLED`, `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`.
 - **Segurança e produção:** `FLASK_DEBUG=0`, `FORCE_HTTPS=1`, `SESSION_COOKIE_SECURE=1`, `APP_BASE_URL`, `ALLOWED_ORIGINS`, `MAX_CONTENT_LENGTH`, `SECURITY_ALERT_EMAIL`, `REDIS_URL` (opcional), `RATE_LIMIT_PG_FALLBACK=1`.
@@ -209,6 +212,7 @@ python -m unittest discover -s tests -v
 | `POST` | `/esqueci-senha/reenviar` | Reenvio de código OTP de recuperação (cooldown 60s) |
 | `GET/POST` | `/esqueci-senha/nova-senha` | Etapa 3: cadastro da nova senha após validação OTP |
 | `GET/POST` | `/redefinir-senha/<token>` | Rota legada (redireciona para `/esqueci-senha`) |
+| `POST` | `/api/validar-senha` | Valida força da senha via JSON e token CSRF. A senha não é enviada na URL |
 | `POST` | `/api/trocar-senha` | Troca de senha pelo próprio usuário autenticado |
 | `GET` | `/api/minha-conta` | Consulta dos dados da própria conta (e-mail e telefone) |
 | `POST` | `/api/minha-conta/email/solicitar` | Solicitação de troca de e-mail com senha atual e envio de OTP ao novo e-mail |

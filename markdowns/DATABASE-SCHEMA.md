@@ -2,7 +2,7 @@
 
 > **SGBD:** PostgreSQL (Supabase)  
 > **Versão de referência:** v1.54  
-> **Scripts oficiais:** [`DB scripts/migrationwithupdates.sql`](../DB%20scripts/migrationwithupdates.sql) | [`DB scripts/add_usuarios.sql`](../DB%20scripts/add_usuarios.sql) | [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql)  
+> **Scripts oficiais:** [`DB scripts/migrationwithupdates.sql`](../DB%20scripts/migrationwithupdates.sql) | [`DB scripts/add_usuarios.sql`](../DB%20scripts/add_usuarios.sql) | [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql) | [`DB scripts/migration_otp_conta_ratelimit.sql`](../DB%20scripts/migration_otp_conta_ratelimit.sql) | [`DB scripts/migration_runtime_least_privilege.sql`](../DB%20scripts/migration_runtime_least_privilege.sql)
 > **Camada de acesso:** [`python sections/database.py`](../python%20sections/database.py)
 
 ---
@@ -133,7 +133,7 @@ Armazena todos os lançamentos financeiros operacionais.
 | `descricao` | `varchar` / `text` | Não | Descrição da despesa |
 | `valor` | `numeric` | Não | `CHECK (valor >= 0)` (`chk_despesas_valor_positivo`); API exige `> 0` até `999.999.999,99` |
 | `data_compra` | `date` | Não | Data do lançamento |
-| `destino` | `varchar(500)` | Sim | Finalidade/observação (expandido para `varchar(500)` por `_garantir_coluna_setor_destino`) |
+| `destino` | `varchar(500)` | Sim | Finalidade/observação. Tipo assegurado por migração administrativa idempotente |
 | `rubrica_id` | `integer` | Não | `FK -> rubricas(id)` (`NOT NULL`) |
 | `setor_id` | `integer` | Não | `FK -> setores(id)` (`NOT NULL`) — setor comprador/responsável |
 | `setor_destino_id` | `integer` | Sim | `FK -> setores(id)` — setor beneficiário/destinatário |
@@ -269,7 +269,7 @@ Tabela legada mantida por retrocompatibilidade (o fluxo ativo passou a usar `ver
 ---
 
 ### 2.10 `verificacoes_conta_otp`
-Controla desafios de verificação OTP de 6 dígitos integrados ao Supabase Auth (`reset_senha`, `confirmar_cadastro`, `troca_email`), sem armazenar o código OTP em texto puro. Criada por `DB scripts/migration_otp_conta_ratelimit.sql` e garantida idempotentemente em `database.py`.
+Controla desafios de verificação OTP de 6 dígitos integrados ao Supabase Auth (`reset_senha`, `confirmar_cadastro`, `troca_email`), sem armazenar o código OTP em texto puro. Criada por `DB scripts/migration_otp_conta_ratelimit.sql`. O runtime verifica sua presença sem DDL.
 
 | Coluna | Tipo | Nulo | Restrições / Observações |
 |---|---|---|---|
@@ -309,7 +309,7 @@ Contadores distribuídos e bloqueios progressivos persistentes entre múltiplos 
 ---
 
 ### 2.12 `configuracoes_empresa`
-Tabela singleton (`id = 1`) criada de forma idempotente por `_garantir_tabela_config_empresa()` em `database.py` para armazenar a identidade visual da empresa.
+Tabela singleton (`id = 1`) criada por `DB scripts/migration_runtime_least_privilege.sql` para armazenar a identidade visual da empresa. O runtime verifica sua presença sem DDL.
 
 | Coluna | Tipo | Nulo | Restrições / Observações |
 |---|---|---|---|
@@ -327,12 +327,14 @@ Tabela singleton (`id = 1`) criada de forma idempotente por `_garantir_tabela_co
 O controle de acesso do BudgetControl opera em **duas camadas complementares**:
 
 ### 3.1 Camada 1 — Banco de Dados (Row Level Security / Supabase)
-Definida em [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql), [`DB scripts/migration_otp_conta_ratelimit.sql`](../DB%20scripts/migration_otp_conta_ratelimit.sql) e nas rotinas idempotentes de `database.py`:
+Definida em [`DB scripts/security_hardening_rls.sql`](../DB%20scripts/security_hardening_rls.sql), [`DB scripts/migration_otp_conta_ratelimit.sql`](../DB%20scripts/migration_otp_conta_ratelimit.sql) e [`DB scripts/migration_runtime_least_privilege.sql`](../DB%20scripts/migration_runtime_least_privilege.sql):
 
 - **RLS habilitado (`ENABLE ROW LEVEL SECURITY`) em todas as 13 tabelas** do schema `public`:
   `usuarios`, `tokens_recuperacao_senha`, `verificacoes_conta_otp`, `rate_limits`, `despesas`, `despesas_auditoria`, `setores`, `fornecedores`, `rubricas`, `orcamentos_setores`, `orcamentos_anuais`, `orcamentos_mensais`, `configuracoes_empresa`.
 - **Negação por padrão (Deny-All) na API pública do Supabase:** nenhuma política `CREATE POLICY` é concedida às roles `anon` ou `authenticated` do PostgREST.
-- **Acesso exclusivo pelo backend Flask:** o servidor conecta via `psycopg2` sobre TLS (`sslmode="require"`) usando credenciais server-side mantidas apenas em `.env` / variáveis do provedor de hospedagem.
+- **Role de runtime:** `budgetcontrol_app` é `NOLOGIN`, sem `BYPASSRLS`, sem superuser e sem privilégios de DDL. Recebe somente as operações de tabela usadas pelo backend e políticas RLS internas para o modelo compartilhado do aplicativo.
+- **Login de aplicação:** uma role LOGIN dedicada, provisionada pelo administrador do banco, deve ser membro de `budgetcontrol_app`. A credencial permanece em secret manager. O usuário de runtime não deve ser proprietário das tabelas, superuser ou role com `BYPASSRLS`.
+- **Verificação sem alteração:** `database.py` usa apenas consultas `SELECT ... LIMIT 0` para conferir schema e leitura. Estruturas faltantes devem ser corrigidas por migração administrativa antes do deploy.
 
 ### 3.2 Camada 2 — Aplicação (RBAC + Permissões Granulares)
 

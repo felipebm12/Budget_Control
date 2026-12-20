@@ -30,6 +30,8 @@ _pool_lock = threading.Lock()
 _preaquecimento_pid: int | None = None
 _conn_last_used: dict[int, float] = {}
 _CONN_IDLE_CHECK_SECONDS = 15.0
+MAX_DESPESAS_POR_CONSULTA = 10_000
+_TIMEOUT_CONSULTA_RELATORIO_MS = 15_000
 
 _user_cache: dict[int, tuple[float, dict]] = {}
 _user_cache_lock = threading.Lock()
@@ -235,6 +237,29 @@ def get_db_connection():
                 db_pool.putconn(conn, close=bool(conn.closed))
             except Exception:
                 pass
+
+
+@contextmanager
+def _get_db_transaction():
+    """Abre uma transação explícita e restaura o modo autocommit do pool ao sair."""
+    with get_db_connection() as conn:
+        autocommit_original = conn.autocommit
+        if autocommit_original:
+            conn.autocommit = False
+        try:
+            yield conn
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        finally:
+            if conn.autocommit != autocommit_original:
+                conn.autocommit = autocommit_original
+
+
+def _configurar_timeout_relatorio(cur) -> None:
+    """Aplica timeout local à transação corrente sem alterar a conexão do pool."""
+    cur.execute("SELECT set_config('statement_timeout', %s, true);", (f"{_TIMEOUT_CONSULTA_RELATORIO_MS}ms",))
 
 
 def buscar_anos() -> list[int]:
@@ -934,8 +959,9 @@ def buscar_dados_periodo(data_inicio: str, data_fim: str, setor_id: int = None, 
     """
 
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
+                _configurar_timeout_relatorio(cur)
                 cur.execute(query, (
                     data_inicio, data_fim,
                     setor_id, setor_id,
@@ -1037,18 +1063,21 @@ def buscar_despesas_periodo(data_inicio: str, data_fim: str, setor_id: int = Non
           AND (%s IS NULL OR COALESCE(d.setor_destino_id, d.setor_id) = %s)
           AND (%s IS NULL OR d.fornecedor_id = %s)
           AND (%s IS NULL OR d.rubrica_id = %s)
-        ORDER BY d.data_compra DESC, d.id DESC;
+         ORDER BY d.data_compra DESC, d.id DESC
+         LIMIT %s;
     """
 
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
+                _configurar_timeout_relatorio(cur)
                 cur.execute(query, (
                     data_inicio, data_fim,
                     setor_id, setor_id,
                     setor_destino_id, setor_destino_id,
                     fornecedor_id, fornecedor_id,
-                    categoria_id, categoria_id
+                    categoria_id, categoria_id,
+                    MAX_DESPESAS_POR_CONSULTA + 1,
                 ))
                 rows = cur.fetchall()
     except Exception as e:
@@ -1328,37 +1357,33 @@ _schema_setor_destino_ok = False
 _schema_setor_destino_lock = threading.Lock()
 
 
-def _garantir_coluna_setor_destino(conn_existente=None) -> None:
-    """Garante de forma transparente e idempotente as colunas 'setor_destino_id', 'destino' varchar(500) e 'realiza_compras' em setores."""
+def _verificar_schema_em_leitura(consultas: tuple[str, ...]) -> None:
+    """Confirma schema e acesso de leitura sem executar DDL pela role do runtime."""
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                for consulta in consultas:
+                    cur.execute(consulta)
+    except Exception as e:
+        raise RuntimeError(
+            "O schema obrigatório do BudgetControl está ausente ou a role de runtime não tem leitura. "
+            "Execute DB scripts/migration_runtime_least_privilege.sql como administrador e confira os grants."
+        ) from e
+
+
+def _garantir_coluna_setor_destino() -> None:
+    """Verifica em modo somente leitura as colunas usadas por despesas e setores."""
     global _schema_setor_destino_ok
     if _schema_setor_destino_ok:
         return
     with _schema_setor_destino_lock:
         if _schema_setor_destino_ok:
             return
-        sql_col = "ALTER TABLE despesas ADD COLUMN IF NOT EXISTS setor_destino_id integer REFERENCES setores(id);"
-        sql_len = "ALTER TABLE despesas ALTER COLUMN destino TYPE varchar(500);"
-        sql_setor = "ALTER TABLE setores ADD COLUMN IF NOT EXISTS realiza_compras boolean NOT NULL DEFAULT true;"
-        try:
-            if conn_existente is not None:
-                if not conn_existente.autocommit:
-                    conn_existente.rollback()
-                with conn_existente.cursor() as cur_alt:
-                    cur_alt.execute(sql_col)
-                    cur_alt.execute(sql_len)
-                    cur_alt.execute(sql_setor)
-                if not conn_existente.autocommit:
-                    conn_existente.commit()
-            else:
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        cur.execute(sql_col)
-                        cur.execute(sql_len)
-                        cur.execute(sql_setor)
-                        conn.commit()
-            _schema_setor_destino_ok = True
-        except Exception as e:
-            log.warning(f"Não foi possível verificar/atualizar colunas adicionais: {e}")
+        _verificar_schema_em_leitura((
+            "SELECT setor_destino_id, destino FROM public.despesas LIMIT 0;",
+            "SELECT realiza_compras FROM public.setores LIMIT 0;",
+        ))
+        _schema_setor_destino_ok = True
 
 
 def normalizar_permissoes(permissoes_raw: dict | str | None, tipo: str = "usuario") -> dict[str, bool]:
@@ -1383,10 +1408,22 @@ def normalizar_permissoes(permissoes_raw: dict | str | None, tipo: str = "usuari
     resultado: dict[str, bool] = {}
     for chave, valor_padrao in PERMISSOES_PADRAO_USUARIO.items():
         if chave in parsed:
-            resultado[chave] = bool(parsed[chave])
+            valor = parsed[chave]
+            resultado[chave] = valor if type(valor) is bool else bool(valor_padrao)
         else:
             resultado[chave] = bool(valor_padrao)
     return resultado
+
+
+def validar_permissoes_entrada(permissoes: dict) -> None:
+    """Rejeita permissões desconhecidas e valores que não sejam booleanos JSON."""
+    if not isinstance(permissoes, dict):
+        raise ValueError("Formato de permissões inválido.")
+    desconhecidas = set(permissoes) - set(PERMISSOES_PADRAO_USUARIO)
+    if desconhecidas:
+        raise ValueError("A solicitação contém permissões desconhecidas.")
+    if any(type(valor) is not bool for valor in permissoes.values()):
+        raise ValueError("Cada permissão deve ser true ou false.")
 
 
 _EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -1429,90 +1466,21 @@ def _validar_telefone(telefone_raw: str | None, obrigatorio: bool = False) -> st
     return normalizado
 
 
-def _garantir_coluna_permissoes(conn_existente=None) -> None:
-    """Garante de forma transparente e idempotente colunas de usuário e tabelas de OTP e rate_limits com RLS."""
+def _garantir_coluna_permissoes() -> None:
+    """Verifica as colunas de conta, OTP e rate limit sem alterar o schema."""
     global _schema_permissoes_ok
     if _schema_permissoes_ok:
         return
     with _schema_permissoes_lock:
         if _schema_permissoes_ok:
             return
-        sqls = [
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS permissoes jsonb NOT NULL DEFAULT '{}'::jsonb;",
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email varchar(255);",
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS session_version integer NOT NULL DEFAULT 1;",
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS telefone text;",
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS email_confirmado boolean NOT NULL DEFAULT true;",
-            "ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS supabase_auth_id text;",
-            "CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email_unique ON usuarios (LOWER(email)) WHERE email IS NOT NULL AND email <> '';",
-            "CREATE INDEX IF NOT EXISTS idx_usuarios_supabase_auth_id ON usuarios (supabase_auth_id) WHERE supabase_auth_id IS NOT NULL AND supabase_auth_id <> '';",
-            """
-            CREATE TABLE IF NOT EXISTS tokens_recuperacao_senha (
-                id              integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                usuario_id      integer NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-                token_hash      varchar(64) NOT NULL UNIQUE,
-                expira_em       timestamptz NOT NULL,
-                usado_em        timestamptz,
-                ip_solicitante  varchar(64),
-                criado_em       timestamptz NOT NULL DEFAULT now()
-            );
-            """,
-            "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_hash ON tokens_recuperacao_senha (token_hash);",
-            "CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_usuario ON tokens_recuperacao_senha (usuario_id);",
-            """
-            CREATE TABLE IF NOT EXISTS verificacoes_conta_otp (
-                id                bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                challenge_hash    text NOT NULL UNIQUE,
-                usuario_id        integer NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-                tipo              text NOT NULL CHECK (tipo IN ('reset_senha', 'confirmar_cadastro', 'troca_email')),
-                email_destino     text NOT NULL,
-                otp_dev_hash      text,
-                tentativas        integer NOT NULL DEFAULT 0 CHECK (tentativas >= 0),
-                max_tentativas    integer NOT NULL DEFAULT 5 CHECK (max_tentativas >= 1),
-                expira_em         timestamptz NOT NULL,
-                verificado_em     timestamptz,
-                reset_token_hash  text UNIQUE,
-                reset_expira_em   timestamptz,
-                usado_em          timestamptz,
-                ip_solicitante    text,
-                criado_em         timestamptz NOT NULL DEFAULT now()
-            );
-            """,
-            "CREATE INDEX IF NOT EXISTS idx_verificacoes_otp_usuario_tipo ON verificacoes_conta_otp (usuario_id, tipo) WHERE usado_em IS NULL;",
-            "CREATE INDEX IF NOT EXISTS idx_verificacoes_otp_expira_em ON verificacoes_conta_otp (expira_em);",
-            """
-            CREATE TABLE IF NOT EXISTS rate_limits (
-                chave          text PRIMARY KEY,
-                contagem       integer NOT NULL DEFAULT 1 CHECK (contagem >= 0),
-                expira_em      timestamptz NOT NULL,
-                bloqueado_ate  timestamptz,
-                atualizado_em  timestamptz NOT NULL DEFAULT now()
-            );
-            """,
-            "CREATE INDEX IF NOT EXISTS idx_rate_limits_expira_em ON rate_limits (expira_em);",
-            "ALTER TABLE usuarios ENABLE ROW LEVEL SECURITY;",
-            "ALTER TABLE tokens_recuperacao_senha ENABLE ROW LEVEL SECURITY;",
-            "ALTER TABLE verificacoes_conta_otp ENABLE ROW LEVEL SECURITY;",
-            "ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;",
-        ]
-        try:
-            if conn_existente is not None:
-                if not conn_existente.autocommit:
-                    conn_existente.rollback()
-                with conn_existente.cursor() as cur_alt:
-                    for s in sqls:
-                        cur_alt.execute(s)
-                if not conn_existente.autocommit:
-                    conn_existente.commit()
-            else:
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        for s in sqls:
-                            cur.execute(s)
-                        conn.commit()
-            _schema_permissoes_ok = True
-        except Exception as e:
-            log.warning(f"Não foi possível verificar/criar schema de permissões/e-mail/OTP/rate_limits: {e}")
+        _verificar_schema_em_leitura((
+            "SELECT permissoes, email, session_version, telefone, email_confirmado, supabase_auth_id FROM public.usuarios LIMIT 0;",
+            "SELECT id, usuario_id, token_hash, expira_em, usado_em, ip_solicitante, criado_em FROM public.tokens_recuperacao_senha LIMIT 0;",
+            "SELECT id, challenge_hash, usuario_id, tipo, email_destino, otp_dev_hash, tentativas, max_tentativas, expira_em, verificado_em, reset_token_hash, reset_expira_em, usado_em, ip_solicitante, criado_em FROM public.verificacoes_conta_otp LIMIT 0;",
+            "SELECT chave, contagem, expira_em, bloqueado_ate, atualizado_em FROM public.rate_limits LIMIT 0;",
+        ))
+        _schema_permissoes_ok = True
 
 
 def buscar_usuario_por_username(username: str) -> dict | None:
@@ -1520,10 +1488,10 @@ def buscar_usuario_por_username(username: str) -> dict | None:
     Retorna o dict do usuário pelo username (case-insensitive), ou None se não encontrado / inativo.
     Popula imediatamente o _user_cache por ID para evitar nova consulta no redirect pós-login.
     """
-    global _schema_permissoes_ok
     username = (username or "").strip()
     if not username:
         return None
+    _garantir_coluna_permissoes()
     query = """
         SELECT id, username, senha_hash, nome_completo, tipo, ativo,
                COALESCE(permissoes, '{}'::jsonb), COALESCE(email, ''),
@@ -1536,12 +1504,7 @@ def buscar_usuario_por_username(username: str) -> dict | None:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                try:
-                    cur.execute(query, (username,))
-                    _schema_permissoes_ok = True
-                except psycopg2.errors.UndefinedColumn:
-                    _garantir_coluna_permissoes(conn)
-                    cur.execute(query, (username,))
+                cur.execute(query, (username,))
                 row = cur.fetchone()
                 if not row:
                     return None
@@ -1577,8 +1540,8 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
     Por padrão consulta o banco diretamente (_USER_CACHE_TTL=0) para garantir revogação imediata
     entre múltiplos workers do Gunicorn; se USER_CACHE_TTL > 0, usa cache em memória com TTL.
     """
-    global _schema_permissoes_ok
     uid = int(user_id)
+    _garantir_coluna_permissoes()
     if _USER_CACHE_TTL > 0:
         agora = time.monotonic()
         with _user_cache_lock:
@@ -1600,12 +1563,7 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                try:
-                    cur.execute(query, (uid,))
-                    _schema_permissoes_ok = True
-                except psycopg2.errors.UndefinedColumn:
-                    _garantir_coluna_permissoes(conn)
-                    cur.execute(query, (uid,))
+                cur.execute(query, (uid,))
                 row = cur.fetchone()
                 if not row:
                     invalidar_cache_usuario(uid)
@@ -1634,6 +1592,27 @@ def buscar_usuario_por_username_por_id(user_id: int) -> dict | None:
     except Exception as e:
         log.error(f"Erro ao buscar usuário ID={user_id}: {e}")
         return None
+
+
+def revogar_sessoes_usuario(user_id: int) -> int:
+    """Incrementa a versão de sessão e invalida todas as sessões atuais do usuário."""
+    _garantir_coluna_permissoes()
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE usuarios
+                   SET session_version = COALESCE(session_version, 1) + 1
+                 WHERE id = %s
+             RETURNING session_version;
+                """,
+                (int(user_id),),
+            )
+            row = cur.fetchone()
+            if not row:
+                raise ValueError("Usuário não encontrado.")
+    invalidar_cache_usuario(int(user_id))
+    return int(row[0])
 
 
 def verificar_senha(senha_plain: str, senha_hash: str) -> bool:
@@ -1705,7 +1684,7 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
     _garantir_coluna_permissoes()
     novo_hash = _hash_senha(nova_senha)
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s;",
@@ -1719,7 +1698,6 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
                     "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
                     (user_id,),
                 )
-                conn.commit()
         invalidar_cache_usuario(user_id)
     except Exception as e:
         log.error(f"Erro ao trocar senha (user_id={user_id}): {e}")
@@ -1820,6 +1798,8 @@ def cadastrar_usuario(
     if tipo not in ("admin", "usuario"):
         raise ValueError("O perfil deve ser 'admin' ou 'usuario'.")
 
+    if permissoes is not None:
+        validar_permissoes_entrada(permissoes)
     novo_hash = _hash_senha(senha_plain)
     perms_norm = normalizar_permissoes(permissoes, tipo)
 
@@ -1883,6 +1863,8 @@ def atualizar_usuario(
         raise ValueError("O nome completo é obrigatório.")
     if tipo not in ("admin", "usuario"):
         raise ValueError("Perfil inválido. Escolha 'admin' ou 'usuario'.")
+    if permissoes is not None:
+        validar_permissoes_entrada(permissoes)
 
     email_norm = _validar_email(email, obrigatorio=True) if email is not None else None
 
@@ -1967,8 +1949,7 @@ def atualizar_usuario(
 def atualizar_permissoes_usuario(user_id: int, permissoes: dict) -> dict:
     """Atualiza exclusivamente o conjunto de permissões granulares de um usuário."""
     _garantir_coluna_permissoes()
-    if not isinstance(permissoes, dict):
-        raise ValueError("Formato de permissões inválido.")
+    validar_permissoes_entrada(permissoes)
 
     try:
         with get_db_connection() as conn:
@@ -2016,7 +1997,7 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
     _garantir_coluna_permissoes()
     novo_hash = _hash_senha(nova_senha)
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo, COALESCE(email, ''), nome_completo;",
@@ -2033,7 +2014,6 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
                     "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
                     (user_id,),
                 )
-                conn.commit()
                 invalidar_cache_usuario(user_id)
                 return {
                     "id": r[0],
@@ -2530,7 +2510,7 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
     reset_hash = _hash_token_recuperacao(reset_token)
 
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -2543,8 +2523,8 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
                       AND v.usado_em IS NULL
                       AND v.reset_expira_em > now()
                       AND u.ativo = true
-                    FOR UPDATE OF v
-                    LIMIT 1;
+                    LIMIT 1
+                    FOR UPDATE OF v;
                     """,
                     (reset_hash,),
                 )
@@ -2580,7 +2560,6 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
                     """,
                     (novo_hash, user_id),
                 )
-                conn.commit()
                 invalidar_cache_usuario(user_id)
                 return {
                     "usuario_id": user_id,
@@ -2865,7 +2844,7 @@ def consumir_token_e_redefinir_senha(token_raw: str, nova_senha: str) -> dict:
     token_hash = _hash_token_recuperacao(token_raw)
 
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -2876,8 +2855,8 @@ def consumir_token_e_redefinir_senha(token_raw: str, nova_senha: str) -> dict:
                       AND t.usado_em IS NULL
                       AND t.expira_em > now()
                       AND u.ativo = true
-                    FOR UPDATE OF t
-                    LIMIT 1;
+                    LIMIT 1
+                    FOR UPDATE OF t;
                     """,
                     (token_hash,),
                 )
@@ -2904,7 +2883,6 @@ def consumir_token_e_redefinir_senha(token_raw: str, nova_senha: str) -> dict:
                     """,
                     (novo_hash, user_id),
                 )
-                conn.commit()
                 invalidar_cache_usuario(user_id)
                 return {
                     "usuario_id": user_id,
@@ -2977,45 +2955,18 @@ _config_empresa_cache: dict | None = None
 _config_empresa_cache_lock = threading.Lock()
 
 
-def _garantir_tabela_config_empresa(conn_existente=None) -> None:
-    """Cria de forma idempotente a tabela singleton configuracoes_empresa."""
+def _garantir_tabela_config_empresa() -> None:
+    """Verifica em modo somente leitura a tabela de identidade da empresa."""
     global _schema_config_empresa_ok
     if _schema_config_empresa_ok:
         return
     with _schema_config_empresa_lock:
         if _schema_config_empresa_ok:
             return
-        sqls = [
-            """
-            CREATE TABLE IF NOT EXISTS configuracoes_empresa (
-                id              integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-                nome_empresa    varchar(100) NOT NULL DEFAULT 'Controle Corporativo de Despesas',
-                icone_tipo      varchar(20) NOT NULL DEFAULT 'preset',
-                icone_preset    varchar(32) NOT NULL DEFAULT 'cifrao',
-                icone_imagem    text,
-                atualizado_em   timestamptz NOT NULL DEFAULT now()
-            );
-            """,
-            "ALTER TABLE configuracoes_empresa ENABLE ROW LEVEL SECURITY;",
-        ]
-        try:
-            if conn_existente is not None:
-                if not conn_existente.autocommit:
-                    conn_existente.rollback()
-                with conn_existente.cursor() as cur_alt:
-                    for s in sqls:
-                        cur_alt.execute(s)
-                if not conn_existente.autocommit:
-                    conn_existente.commit()
-            else:
-                with get_db_connection() as conn:
-                    with conn.cursor() as cur:
-                        for s in sqls:
-                            cur.execute(s)
-                        conn.commit()
-            _schema_config_empresa_ok = True
-        except Exception as e:
-            log.warning(f"Não foi possível verificar/criar tabela configuracoes_empresa: {e}")
+        _verificar_schema_em_leitura((
+            "SELECT id, nome_empresa, icone_tipo, icone_preset, icone_imagem, atualizado_em FROM public.configuracoes_empresa LIMIT 0;",
+        ))
+        _schema_config_empresa_ok = True
 
 
 def invalidar_cache_config_empresa() -> None:
@@ -3027,6 +2978,7 @@ def invalidar_cache_config_empresa() -> None:
 def obter_configuracao_empresa() -> dict:
     """Retorna a configuração atual de identidade da empresa (com cache em memória e fallback seguro)."""
     global _config_empresa_cache
+    _garantir_tabela_config_empresa()
     with _config_empresa_cache_lock:
         if _config_empresa_cache is not None:
             return dict(_config_empresa_cache)
@@ -3034,17 +2986,10 @@ def obter_configuracao_empresa() -> dict:
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                try:
-                    cur.execute(
-                        "SELECT nome_empresa, icone_tipo, icone_preset, icone_imagem "
-                        "FROM configuracoes_empresa WHERE id = 1 LIMIT 1;"
-                    )
-                except psycopg2.errors.UndefinedTable:
-                    _garantir_tabela_config_empresa(conn)
-                    cur.execute(
-                        "SELECT nome_empresa, icone_tipo, icone_preset, icone_imagem "
-                        "FROM configuracoes_empresa WHERE id = 1 LIMIT 1;"
-                    )
+                cur.execute(
+                    "SELECT nome_empresa, icone_tipo, icone_preset, icone_imagem "
+                    "FROM public.configuracoes_empresa WHERE id = 1 LIMIT 1;"
+                )
                 row = cur.fetchone()
                 if row:
                     cfg = {

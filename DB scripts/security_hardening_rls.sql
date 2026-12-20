@@ -8,8 +8,9 @@
 -- Objetivo:
 --   1. Ativar RLS em todas as tabelas do schema public para
 --      bloquear acesso via API pública (PostgREST / anon key).
---      O backend Flask acessa o banco via psycopg2 com role
---      privilegiada (postgres / bypassrls), sem impacto funcional.
+--      A role de runtime budgetcontrol_app recebe políticas explícitas via
+--      DB scripts/migration_runtime_least_privilege.sql. Roles públicas do
+--      PostgREST permanecem sem política de acesso.
 --   2. Adicionar coluna session_version em usuarios para
 --      invalidação imediata de sessões ao trocar/redefinir senha
 --      ou alterar permissões/status.

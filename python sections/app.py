@@ -22,7 +22,7 @@ from functools import wraps
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
-from flask import Flask, render_template, jsonify, request, send_file, send_from_directory, redirect, url_for, flash, session, make_response
+from flask import Flask, abort, render_template, jsonify, request, send_file, send_from_directory, redirect, url_for, flash, session, make_response
 from flask_login import LoginManager, UserMixin, login_user, logout_user, login_required, current_user
 from werkzeug.middleware.proxy_fix import ProxyFix
 import config
@@ -1926,22 +1926,60 @@ def redefinir_senha_token(token: str):
 def logout():
     """Encerra a sessão do usuário (POST protegido por CSRF)."""
     usuario_saindo = current_user.username
-    database.invalidar_cache_usuario(int(current_user.id))
+    usuario_id = int(current_user.id)
     log.info(f"Logout: {usuario_saindo}")
     _registrar_evento_seguranca("logout", f"user=\"{usuario_saindo[:60]}\"", nivel="info")
     logout_user()
     session.clear()
+    try:
+        database.revogar_sessoes_usuario(usuario_id)
+    except Exception as e:
+        log.error(f"Falha ao revogar todas as sessões no logout (user_id={usuario_id}): {e}")
+        return jsonify({"erro": "Sessão local encerrada, mas não foi possível revogar as outras sessões. Tente novamente."}), 503
     return redirect(url_for("login"))
 
 
-@app.route("/api/validar-senha", methods=["GET"])
+def _obter_objeto_json() -> dict:
+    """Exige um objeto JSON na raiz do payload das APIs mutáveis."""
+    dados = request.get_json(silent=True)
+    if not isinstance(dados, dict):
+        abort(400)
+    return dados
+
+
+def _validar_campos_json(dados: dict, esquema: dict[str, type | tuple[type, ...] | str]) -> None:
+    """Rejeita campos desconhecidos e tipos JSON que não correspondem ao contrato da rota."""
+    if set(dados) - set(esquema):
+        abort(400)
+    for campo, esperado in esquema.items():
+        if campo not in dados:
+            continue
+        valor = dados[campo]
+        if esperado == "numero":
+            try:
+                valido = type(valor) in (int, float) and math.isfinite(float(valor))
+            except (OverflowError, ValueError):
+                valido = False
+        elif esperado == "identificador":
+            valido = (type(valor) is int and valor >= 0) or (
+                isinstance(valor, str) and (not valor or valor.strip().isdigit())
+            )
+        elif esperado is bool:
+            valido = type(valor) is bool
+        elif esperado is int:
+            valido = type(valor) is int
+        elif isinstance(esperado, tuple) and bool in esperado:
+            valido = any(type(valor) is tipo for tipo in esperado)
+        else:
+            valido = isinstance(valor, esperado)
+        if not valido:
+            abort(400)
+
+
+@app.route("/api/validar-senha", methods=["POST"])
 def api_validar_senha():
     """
-    Endpoint de validação em tempo real de senhas (não autenticado).
-    Usado pelo frontend para feedback visual de força durante digitação.
-
-    Parâmetro query:
-      ?senha=SenhaExemplo123@abc
+    Endpoint público de validação de senha via JSON, protegido por CSRF.
 
     Retorna JSON:
       {
@@ -1951,7 +1989,9 @@ def api_validar_senha():
         "sugestoes": ["Sugestão 1", ...]
       }
     """
-    senha = (request.args.get("senha") or "").strip()
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"senha": str})
+    senha = (dados.get("senha") or "").strip()
 
     # Rate limit: máximo 30 validações por IP a cada 60 segundos
     ip_cliente = _obter_ip_cliente()
@@ -1983,7 +2023,8 @@ def api_trocar_senha():
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, rl)
 
-    data = request.get_json() or {}
+    data = _obter_objeto_json()
+    _validar_campos_json(data, {"senha_atual": str, "nova_senha": str, "confirmar": str})
     senha_atual = data.get("senha_atual") or ""
     nova_senha = data.get("nova_senha") or ""
     confirmar = data.get("confirmar") or ""
@@ -2065,7 +2106,8 @@ def api_minha_conta_solicitar_troca_email():
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, {"limite": 1, "restante": 0, "retry_after": restante})
 
-    dados = request.get_json(silent=True) or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"novo_email": str, "senha_atual": str})
     novo_email_raw = (dados.get("novo_email") or "").strip()
     senha_atual = dados.get("senha_atual") or ""
 
@@ -2121,7 +2163,8 @@ def api_minha_conta_confirmar_troca_email():
     if not challenge_id:
         return jsonify({"erro": "Nenhuma solicitação de alteração de e-mail pendente. Solicite um novo código."}), 400
 
-    dados = request.get_json(silent=True) or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"codigo_otp": str})
     codigo = dados.get("codigo_otp") or ""
 
     valido, desafio, auth_id, msg_erro = _validar_otp_desafio(challenge_id, "troca_email", codigo)
@@ -2162,7 +2205,8 @@ def api_minha_conta_atualizar_telefone():
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, rl)
 
-    dados = request.get_json(silent=True) or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"telefone": str, "senha_atual": str})
     telefone_raw = dados.get("telefone", "")
     senha_atual = dados.get("senha_atual") or ""
     if not senha_atual:
@@ -2250,7 +2294,15 @@ def api_cadastrar_usuario():
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, rl)
 
-    dados = request.get_json() or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {
+        "username": str,
+        "email": str,
+        "senha": str,
+        "nome_completo": str,
+        "tipo": str,
+        "permissoes": (dict, type(None)),
+    })
     username = dados.get("username", "")
     email = dados.get("email", "")
     senha = dados.get("senha", "")
@@ -2286,11 +2338,18 @@ def api_cadastrar_usuario():
 @admin_required
 def api_atualizar_usuario(user_id: int):
     """Atualiza dados do usuário (nome, e-mail, perfil, status ativo/inativo e permissões)."""
-    dados = request.get_json() or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {
+        "nome_completo": str,
+        "email": (str, type(None)),
+        "tipo": str,
+        "ativo": bool,
+        "permissoes": (dict, type(None)),
+    })
     nome_completo = dados.get("nome_completo", "")
     email = dados.get("email")
     tipo = dados.get("tipo", "usuario")
-    ativo = bool(dados.get("ativo", True))
+    ativo = dados.get("ativo", True)
     permissoes = dados.get("permissoes")
 
     try:
@@ -2317,7 +2376,8 @@ def api_atualizar_usuario(user_id: int):
 @admin_required
 def api_atualizar_permissoes_usuario(user_id: int):
     """Atualiza as permissões granulares de um usuário específico."""
-    dados = request.get_json() or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"permissoes": dict})
     permissoes = dados.get("permissoes")
 
     try:
@@ -2346,7 +2406,8 @@ def api_redefinir_senha_usuario(user_id: int):
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, rl)
 
-    dados = request.get_json() or {}
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {"nova_senha": str, "confirmar": str})
     nova_senha = dados.get("nova_senha", "")
     confirmar = dados.get("confirmar", "")
 
@@ -2463,6 +2524,23 @@ def _validar_data_iso(valor: str, nome_campo: str = "data") -> str:
     return texto
 
 
+_MAX_INTERVALO_RELATORIO_DIAS = 3653
+
+
+def _validar_intervalo_datas(data_inicio: str, data_fim: str) -> tuple[str, str]:
+    """Valida ordem e limita a 10 anos o intervalo usado por consultas e exportações."""
+    inicio = _validar_data_iso(data_inicio, "data_inicio")
+    fim = _validar_data_iso(data_fim, "data_fim")
+    inicio_data = date.fromisoformat(inicio)
+    fim_data = date.fromisoformat(fim)
+
+    if fim_data < inicio_data:
+        raise ValueError("A data final não pode ser anterior à data inicial.")
+    if (fim_data - inicio_data).days > _MAX_INTERVALO_RELATORIO_DIAS:
+        raise ValueError("O período máximo para consulta e exportação é de 10 anos.")
+    return inicio, fim
+
+
 # ── Listas Auxiliares Consolidadas (Setores, Fornecedores e Categorias) ──────
 
 @app.route("/api/listas-auxiliares", methods=["GET"])
@@ -2488,10 +2566,11 @@ def api_setores():
         if negado:
             return negado
 
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str, "realiza_compras": bool})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
-        realiza_compras = bool(data.get("realiza_compras", True))
+        realiza_compras = data.get("realiza_compras", True)
 
         if not nome:
             return jsonify({"erro": "O nome do setor é obrigatório."}), 400
@@ -2522,10 +2601,11 @@ def api_setor_item(setor_id: int):
         return negado
 
     if request.method == "PUT":
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str, "realiza_compras": bool})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
-        realiza_compras = bool(data.get("realiza_compras", True))
+        realiza_compras = data.get("realiza_compras", True)
 
         if not nome:
             return jsonify({"erro": "O nome do setor é obrigatório."}), 400
@@ -2561,7 +2641,8 @@ def api_fornecedores():
         if negado:
             return negado
 
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
 
@@ -2594,7 +2675,8 @@ def api_fornecedor_item(fornecedor_id: int):
         return negado
 
     if request.method == "PUT":
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
 
@@ -2633,7 +2715,8 @@ def api_categorias():
         if negado:
             return negado
 
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
 
@@ -2666,7 +2749,8 @@ def api_categoria_item(categoria_id: int):
         return negado
 
     if request.method == "PUT":
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {"nome": str, "descricao": str})
         nome = (data.get("nome") or "").strip()
         descricao = (data.get("descricao") or "").strip()
 
@@ -2703,7 +2787,18 @@ def api_despesas():
         negado = _negar_se_sem_permissao("despesas_criar", "cadastrar novas despesas")
         if negado:
             return negado
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {
+            "descricao": str,
+            "data_compra": str,
+            "setor_id": "identificador",
+            "setor_destino_id": "identificador",
+            "fornecedor_id": "identificador",
+            "categoria_id": "identificador",
+            "rubrica_id": "identificador",
+            "destino": str,
+            "valor": "numero",
+        })
         descricao = (data.get("descricao") or "").strip()
         data_compra = (data.get("data_compra") or "").strip()
         setor_id = data.get("setor_id")
@@ -2765,8 +2860,7 @@ def api_despesas():
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
     data_fim = request.args.get("data_fim") or f"{ano_atual}-12-31"
     try:
-        data_inicio = _validar_data_iso(data_inicio, "data_inicio")
-        data_fim = _validar_data_iso(data_fim, "data_fim")
+        data_inicio, data_fim = _validar_intervalo_datas(data_inicio, data_fim)
     except ValueError as ve:
         return jsonify({"erro": str(ve)}), 400
 
@@ -2784,6 +2878,8 @@ def api_despesas():
             fornecedor_id=fornecedor_id,
             categoria_id=categoria_id
         )
+        if len(despesas) > database.MAX_DESPESAS_POR_CONSULTA:
+            return jsonify({"erro": "O resultado excede 10.000 despesas. Reduza o período ou aplique mais filtros."}), 422
         total_gasto = sum(d["valor"] for d in despesas)
         return jsonify({
             "data_inicio": data_inicio,
@@ -2811,7 +2907,18 @@ def api_despesa_item(despesa_id: int):
         if negado:
             return negado
 
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {
+            "descricao": str,
+            "data_compra": str,
+            "setor_id": "identificador",
+            "setor_destino_id": "identificador",
+            "fornecedor_id": "identificador",
+            "categoria_id": "identificador",
+            "rubrica_id": "identificador",
+            "destino": str,
+            "valor": "numero",
+        })
         descricao = (data.get("descricao") or "").strip()
         data_compra = (data.get("data_compra") or "").strip()
         setor_id = data.get("setor_id")
@@ -2926,12 +3033,24 @@ def api_orcamentos_setor():
         negado = _negar_se_sem_permissao("orcamentos_editar", "definir ou editar orçamentos por setor")
         if negado:
             return negado
-        data = request.get_json() or {}
+        data = _obter_objeto_json()
+        _validar_campos_json(data, {
+            "setor_id": int,
+            "ano": int,
+            "mes": (int, str),
+            "aplicar_todos": bool,
+            "valor": "numero",
+        })
         setor_id = data.get("setor_id")
         ano = data.get("ano")
         mes = data.get("mes")
         aplicar_todos = data.get("aplicar_todos", False)
         valor_raw = data.get("valor")
+
+        if aplicar_todos and mes not in (None, "todos"):
+            return jsonify({"erro": "Quando aplicar_todos for true, mes deve ser omitido ou igual a 'todos'."}), 400
+        if not aplicar_todos and type(mes) is not int:
+            return jsonify({"erro": "mes deve ser um número inteiro entre 1 e 12."}), 400
 
         if not setor_id:
             return jsonify({"erro": "setor_id é obrigatório."}), 400
@@ -3135,6 +3254,10 @@ def api_dados():
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
     data_fim = request.args.get("data_fim") or f"{ano_atual}-12-31"
+    try:
+        data_inicio, data_fim = _validar_intervalo_datas(data_inicio, data_fim)
+    except ValueError as ve:
+        return jsonify({"erro": str(ve)}), 400
 
     setor_id = request.args.get("setor_id", type=int) or None
     setor_destino_id = request.args.get("setor_destino_id", type=int) or None
@@ -3184,6 +3307,10 @@ def api_exportar_pdf():
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
     data_fim = request.args.get("data_fim") or f"{ano_atual}-12-31"
+    try:
+        data_inicio, data_fim = _validar_intervalo_datas(data_inicio, data_fim)
+    except ValueError as ve:
+        return jsonify({"erro": str(ve)}), 400
     visao = request.args.get("visao", "resumida").strip().lower()
 
     setor_id = request.args.get("setor_id", type=int) or None
@@ -3212,6 +3339,8 @@ def api_exportar_pdf():
                 fornecedor_id=fornecedor_id,
                 categoria_id=categoria_id
             )
+            if len(despesas) > database.MAX_DESPESAS_POR_CONSULTA:
+                return jsonify({"erro": "O relatório excede 10.000 despesas. Reduza o período ou aplique mais filtros."}), 422
             total_gasto_num = sum(d["valor"] for d in despesas)
             total_gasto_fmt = database._fmt_moeda(total_gasto_num)
 
@@ -3278,6 +3407,10 @@ def api_exportar_csv():
     ano_atual = datetime.now().year
     data_inicio = request.args.get("data_inicio") or f"{ano_atual}-01-01"
     data_fim = request.args.get("data_fim") or f"{ano_atual}-12-31"
+    try:
+        data_inicio, data_fim = _validar_intervalo_datas(data_inicio, data_fim)
+    except ValueError as ve:
+        return jsonify({"erro": str(ve)}), 400
 
     setor_id = request.args.get("setor_id", type=int) or None
     setor_destino_id = request.args.get("setor_destino_id", type=int) or None
@@ -3295,6 +3428,8 @@ def api_exportar_csv():
             fornecedor_id=fornecedor_id,
             categoria_id=categoria_id,
         )
+        if len(despesas) > database.MAX_DESPESAS_POR_CONSULTA:
+            return jsonify({"erro": "A exportação excede 10.000 despesas. Reduza o período ou aplique mais filtros."}), 422
 
         buffer_texto = io.StringIO()
         writer = csv.writer(buffer_texto, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
@@ -3360,8 +3495,14 @@ def api_salvar_config_empresa():
         resp = jsonify({"erro": f"Muitas alterações na identidade da empresa. Aguarde {_formatar_tempo_espera(rl['retry_after'])}."})
         resp.status_code = 429
         return _aplicar_headers_rate_limit(resp, rl)
+    dados = _obter_objeto_json()
+    _validar_campos_json(dados, {
+        "nome_empresa": str,
+        "icone_tipo": str,
+        "icone_preset": str,
+        "icone_imagem": (str, type(None)),
+    })
     try:
-        dados = request.get_json(silent=True) or {}
         cfg = database.salvar_configuracao_empresa(
             nome_empresa=dados.get("nome_empresa", ""),
             icone_tipo=dados.get("icone_tipo", "preset"),

@@ -51,7 +51,7 @@ O módulo `config.py` aplica **validação fail-fast** na inicialização: a aus
 |---|---|---|
 | `DB_HOST` | `aws-1-sa-east-1.pooler.supabase.com` | Obrigatória (fail-fast) |
 | `DB_NAME` | `postgres` | Obrigatória (fail-fast) |
-| `DB_USER` | `postgres.seu_projeto` | Obrigatória (fail-fast) |
+| `DB_USER` | `budgetcontrol_login` | Role LOGIN dedicada e membro de `budgetcontrol_app` em produção |
 | `DB_PASSWORD` | `***` | Obrigatória (fail-fast) |
 | `SECRET_KEY` | `<hex 64 chars>` | Obrigatória em produção (`FLASK_DEBUG=0`) com mínimo de **32 caracteres**. Em debug, gera chave efêmera caso omitida. |
 
@@ -63,7 +63,7 @@ O módulo `config.py` aplica **validação fail-fast** na inicialização: a aus
 | `FLASK_DEBUG` | `0` | Modo desenvolvimento (`1`/`true`/`yes`) |
 | `FLASK_PORT` | `5000` | Porta local ao executar `python app.py` |
 | `SESSION_COOKIE_SECURE` | `1` (prod) / `0` (debug) | Restringe cookie de sessão a HTTPS |
-| `TRUSTED_PROXY_COUNT` | `1` | Quantidade de proxies reversos confiáveis no `ProxyFix` (`x_for`, `x_proto`, `x_host`) |
+| `TRUSTED_PROXY_COUNT` | `0` | Quantidade exata de hops confiáveis para `x_for`, `x_proto` e `x_host`. Configure valor maior que zero somente após confirmar a cadeia e bloquear o acesso direto ao origin |
 | `USER_CACHE_TTL` | `0` | TTL em segundos do cache de `load_user` (`0` = desabilitado para consistência entre workers Gunicorn) |
 | `APP_BASE_URL` | `""` | URL pública base (ex.: `https://app.seudominio.com`); usada para links externos e validação de `hostname` do reCAPTCHA |
 | `RESET_TOKEN_EXPIRA_MINUTOS` | `30` | Validade legada de token de recuperação |
@@ -94,12 +94,13 @@ Todas as rotas `/api/*` retornam JSON (`application/json`), exceto os endpoints 
 | `GET`, `POST` | `/login` | Público | Autenticação de usuário com Google reCAPTCHA v2 Checkbox, rate limit persistente e lockout progressivo; redireciona novos usuários não confirmados para `/confirmar-cadastro` |
 | `GET`, `POST` | `/confirmar-cadastro` | Sessão pendente | Confirmação de e-mail via OTP de 6 dígitos no primeiro acesso de novos usuários |
 | `POST` | `/confirmar-cadastro/reenviar` | Sessão pendente | Reenvia código OTP de confirmação respeitando cooldown de 60s e cota em 15 min |
-| `POST` | `/logout` | `@login_required` | Encerra sessão (POST protegido por CSRF) e redireciona para `/login` |
+| `POST` | `/logout` | `@login_required` | Encerra a sessão atual e revoga todas as sessões da conta via `session_version` com POST protegido por CSRF. Se o banco falhar, encerra a sessão local e retorna `503` |
 | `GET`, `POST` | `/esqueci-senha` | Público | Etapa 1: solicita código OTP de 6 dígitos via Supabase Auth (com reCAPTCHA v2 e anti-enumeração) |
 | `GET`, `POST` | `/esqueci-senha/verificar` | Sessão OTP | Etapa 2: valida código OTP de 6 dígitos (máx. 5 tentativas) e emite `reset_token` temporário |
 | `POST` | `/esqueci-senha/reenviar` | Sessão OTP | Reenvia código OTP de recuperação respeitando cooldown de 60s e cota em 15 min |
 | `GET`, `POST` | `/esqueci-senha/nova-senha` | Sessão OTP verificada | Etapa 3: redefine senha (`>= 8` chars), incrementa `session_version` e envia aviso de segurança |
 | `GET`, `POST` | `/redefinir-senha/<token>` | Público | Rota legada mantida como redirect (`302`) para `/esqueci-senha` |
+| `POST` | `/api/validar-senha` | Público com CSRF | JSON: `senha`; validação de força sem incluir a senha na URL (rate limit: 30/min por IP) |
 | `POST` | `/api/trocar-senha` | `@login_required` | Troca de senha do usuário autenticado (rate limit persistente + aviso de segurança) |
 | `GET` | `/api/minha-conta` | `@login_required` | Retorna dados atuais da conta (`username`, `nome_completo`, `email`, `telefone`, `email_confirmado`) |
 | `POST` | `/api/minha-conta/email/solicitar` | `@login_required` | Valida senha atual e envia OTP de 6 dígitos via Supabase Auth para o novo e-mail |
@@ -130,8 +131,8 @@ Todas exigem `@login_required` + `@admin_required`.
 | Método | Rota | Permissão Exigida | Parâmetros / Payload Principal |
 |---|---|---|---|
 | `GET` | `/api/listas-auxiliares` | Autenticado | Retorna `{anos, setores, fornecedores, categorias}` em uma chamada |
-| `GET` | `/api/dados` | Autenticado | Query: `data_inicio`, `data_fim`, `setor_id`, `setor_destino_id`, `fornecedor_id`, `categoria_id` |
-| `GET` | `/api/despesas` | Autenticado | Mesmos filtros de `/api/dados`; retorna lista analítica de lançamentos |
+| `GET` | `/api/dados` | Autenticado | Query: `data_inicio`, `data_fim`, `setor_id`, `setor_destino_id`, `fornecedor_id`, `categoria_id`. Intervalo máximo de 10 anos e timeout SQL de 15s |
+| `GET` | `/api/despesas` | Autenticado | Mesmos filtros de `/api/dados`. Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 resultados |
 | `POST` | `/api/despesas` | `despesas_criar` | JSON: `descricao`, `valor` (`> 0` e `<= 999999999.99`), `data_compra`, `setor_id`, `fornecedor_id`, `categoria_id`, `destino` (`<= 500`), `setor_destino_id` |
 | `PUT` | `/api/despesas/<id>` | `despesas_editar` | Mesmo payload de `POST /api/despesas` |
 | `DELETE` | `/api/despesas/<id>` | `despesas_excluir` | Exclui lançamento individual (auditado por trigger) |
@@ -152,8 +153,8 @@ Todas exigem `@login_required` + `@admin_required`.
 | `GET` | `/api/orcamentos-setor/resumo` | Autenticado | Query: `ano`; comparativo anual consolidado de todos os setores |
 | `GET` | `/api/orcamentos-setor/resumo/exportar-pdf` | `relatorios_exportar` | Exporta PDF do resumo anual por setor (rate limit: 15/min) |
 | `GET` | `/api/orcamentos-setor/resumo/exportar-csv` | `relatorios_exportar` | Exporta CSV do resumo anual por setor (rate limit: 15/min) |
-| `GET` | `/api/exportar-pdf` | `relatorios_exportar` | Exporta PDF (resumido ou detalhado) conforme filtros ativos (rate limit: 15/min) |
-| `GET` | `/api/exportar-csv` | `relatorios_exportar` | Exporta CSV (`utf-8-sig`, separador `;`, anti CSV-Injection) conforme filtros (rate limit: 15/min) |
+| `GET` | `/api/exportar-pdf` | `relatorios_exportar` | Exporta PDF resumido ou detalhado. Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 despesas no modo detalhado (rate limit: 15/min) |
+| `GET` | `/api/exportar-csv` | `relatorios_exportar` | Exporta CSV (`utf-8-sig`, separador `;`, anti CSV-Injection). Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 despesas (rate limit: 15/min) |
 
 ---
 
@@ -165,7 +166,8 @@ Todas exigem `@login_required` + `@admin_required`.
 - **Google reCAPTCHA v2 Checkbox:** exigido em `/login` e `/esqueci-senha` quando configurado, com validação server-side fail-closed em `https://www.google.com/recaptcha/api/siteverify` e verificação de `hostname`.
 - **OTP de 6 dígitos (Supabase Auth):** códigos gerados e verificados via API REST do Supabase Auth (`/auth/v1/otp` e `/auth/v1/verify`), com controle de tentativas no banco (`verificacoes_conta_otp`, máx. 5 erros por código) e cooldown de 60s para reenvio.
 - **Cookies de sessão:** `HttpOnly=True`, `SameSite="Lax"`, `Secure=True` em produção, expiração de **8 horas** (`PERMANENT_SESSION_LIFETIME`).
-- **Revogação imediata:** `User.get_id()` codifica `"{id}:{session_version}"`; qualquer alteração de senha, status ou permissões incrementa `session_version`, invalidando sessões anteriores imediatamente.
+- **Revogação imediata:** `User.get_id()` codifica `"{id}:{session_version}"`. Alterações de senha, status, permissões e logout incrementam `session_version`, invalidando todas as sessões existentes da conta. O cache de usuário é desabilitado por padrão (`USER_CACHE_TTL=0`) para refletir a revogação entre workers Gunicorn. Se o banco falhar no logout, o navegador encerra sua sessão local e recebe `503`. As outras sessões só serão revogadas quando a escrita no banco puder ser concluída.
+- **Redefinição de senha:** consumo de token OTP, invalidação de desafios pendentes, atualização do hash e incremento de `session_version` são agrupados em transação explícita, apesar de conexões de uso geral operarem em autocommit.
 
 ### 5.2 Proteção CSRF e Origem (`before_request`)
 - Todas as mutações (`POST`, `PUT`, `DELETE`, `PATCH`) passam por duas validações simultâneas:
@@ -224,7 +226,7 @@ Todas as respostas `429` retornam `Retry-After`, `X-RateLimit-Limit`, `X-RateLim
 3. **Health-Check Transparente:** conexões ociosas por `>= 15s` executam `SELECT 1;` antes de uso; conexões mortas são fechadas e repostas sem erro para o cliente.
 4. **Pré-aquecimento Assíncrono:** `preaquecer_pool_async()` aquece o handshake TCP/TLS ao carregar `/login`.
 5. **Envio SMTP Não-Bloqueante:** `ThreadPoolExecutor(max_workers=2)` evita travamento de workers HTTP durante envio de notificações e alertas de segurança.
-6. **Evolução Idempotente:** `_garantir_coluna_setor_destino`, `_garantir_coluna_permissoes` e `_garantir_tabela_config_empresa` protegem ambientes em transição sem exigir downtime manual.
+6. **Schema explícito:** `database.py` verifica as colunas e tabelas em modo somente leitura. Alterações de schema exigem migração administrativa antes do deploy.
 
 ---
 
@@ -239,7 +241,10 @@ Todas as respostas `429` retornam `Retry-After`, `X-RateLimit-Limit`, `X-RateLim
   2. Aplicar `DB scripts/add_usuarios.sql`.
   3. Aplicar `DB scripts/security_hardening_rls.sql`.
   4. Aplicar `DB scripts/migration_otp_conta_ratelimit.sql`.
-  5. Criar/definir senha do administrador inicial via `python "python sections/reset_senha.py" --usuario admin`.
+  5. Aplicar `DB scripts/migration_runtime_least_privilege.sql` como role administrativa.
+  6. Provisionar no provedor uma role LOGIN dedicada, sem superuser nem `BYPASSRLS`, e conceder a ela membership de `budgetcontrol_app`.
+  7. Configurar `DB_USER` e `DB_PASSWORD` para essa role e verificar grants, RLS e políticas públicas antes de reiniciar o app.
+  8. Criar/definir senha do administrador inicial via `python "python sections/reset_senha.py" --usuario admin`.
 - **Observabilidade:** logs estruturados no `stdout` via módulo `logging` (`INFO` em produção, `DEBUG` em desenvolvimento) e logs de segurança rotativos em `Logs/security.log`.
 - **Artefatos gerados em runtime:** PDFs exportados são gravados temporariamente/historicamente em `Exportações/` (ignorado pelo Git).
 
@@ -251,5 +256,5 @@ Antes de qualquer release ou merge em `main` (automatizado em `.github/workflows
 1. Compilação limpa sem erros de sintaxe: `python -m py_compile "python sections"/*.py` e `node --check "python sections/static/js/app/"*.js`.
 2. Suíte automatizada de testes de segurança verde (21 testes): `python -m unittest discover -s tests -v`.
 3. Zero imports circulares (respeito estrito ao grafo em [`ARCHITECTURE.md`](./ARCHITECTURE.md)).
-4. Validação de RLS ativo em todas as 13 tabelas no Supabase (`rowsecurity = true`).
+4. Validação de RLS ativo em todas as 13 tabelas no Supabase (`rowsecurity = true`) e da role runtime sem `BYPASSRLS`/DDL.
 5. Verificação de ausência de segredos ou arquivos `.env` no `git status` (usando `.env.example` como modelo).

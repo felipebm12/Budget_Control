@@ -8,8 +8,10 @@ whitelist de /fonts, validação server-side, limites de payload, hash bcrypt
 e sanitização contra CSV Formula Injection.
 """
 import base64
+from contextlib import contextmanager
 import os
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -158,6 +160,321 @@ class SecurityVerificationSuite(unittest.TestCase):
         with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.user_row):
             r_get = self.client.get("/logout", base_url=self.https_url)
             self.assertEqual(r_get.status_code, 405)
+
+    def test_05b_logout_revokes_all_sessions_and_rejects_replayed_cookie(self):
+        csrf = self._autenticar(self.user_row, "UsuarioForte#2026")
+        cookie_antigo = self.client.get_cookie("session", domain="app.budgetcontrol.local").value
+        usuario_atual = dict(self.user_row)
+
+        def revogar_sessoes(user_id):
+            self.assertEqual(user_id, self.user_row["id"])
+            usuario_atual["session_version"] += 1
+            return usuario_atual["session_version"]
+
+        with patch.object(database, "buscar_usuario_por_username_por_id", side_effect=lambda _: dict(usuario_atual)), \
+             patch.object(database, "revogar_sessoes_usuario", side_effect=revogar_sessoes) as mock_revogar:
+            resposta_logout = self.client.post(
+                "/logout",
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            cliente_com_sessao_antiga = app_module.app.test_client()
+            cliente_com_sessao_antiga.set_cookie(
+                "session", cookie_antigo, domain="app.budgetcontrol.local"
+            )
+            resposta_replay = cliente_com_sessao_antiga.get(
+                "/api/setores", base_url=self.https_url
+            )
+
+        self.assertEqual(resposta_logout.status_code, 302)
+        self.assertEqual(resposta_replay.status_code, 302)
+        self.assertIn("/login", resposta_replay.headers["Location"])
+        mock_revogar.assert_called_once_with(self.user_row["id"])
+
+    def test_05c_explicit_database_transaction_commits_and_rolls_back(self):
+        class FakeConnection:
+            def __init__(self):
+                self.autocommit = True
+                self.commits = 0
+                self.rollbacks = 0
+
+            def commit(self):
+                self.commits += 1
+
+            def rollback(self):
+                self.rollbacks += 1
+
+        conn = FakeConnection()
+
+        @contextmanager
+        def fake_get_db_connection():
+            yield conn
+
+        with patch.object(database, "get_db_connection", fake_get_db_connection):
+            with database._get_db_transaction():
+                self.assertFalse(conn.autocommit)
+            self.assertTrue(conn.autocommit)
+            self.assertEqual(conn.commits, 1)
+
+            with self.assertRaisesRegex(RuntimeError, "falha simulada"):
+                with database._get_db_transaction():
+                    self.assertFalse(conn.autocommit)
+                    raise RuntimeError("falha simulada")
+            self.assertTrue(conn.autocommit)
+            self.assertEqual(conn.rollbacks, 1)
+
+    def test_05d_session_revocation_increments_account_version(self):
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, sql, params):
+                self.sql = sql
+                self.params = params
+
+            def fetchone(self):
+                return (2,)
+
+        class FakeConnection:
+            def __init__(self):
+                self.fake_cursor = FakeCursor()
+
+            def cursor(self):
+                return self.fake_cursor
+
+        conn = FakeConnection()
+
+        @contextmanager
+        def fake_get_db_connection():
+            yield conn
+
+        with patch.object(database, "get_db_connection", fake_get_db_connection), \
+             patch.object(database, "_garantir_coluna_permissoes"), \
+             patch.object(database, "invalidar_cache_usuario") as mock_invalidar:
+            nova_versao = database.revogar_sessoes_usuario(42)
+
+        self.assertEqual(nova_versao, 2)
+        self.assertIn("session_version = COALESCE(session_version, 1) + 1", conn.fake_cursor.sql)
+        self.assertEqual(conn.fake_cursor.params, (42,))
+        mock_invalidar.assert_called_once_with(42)
+
+    def test_05e_logout_clears_local_cookie_when_database_revocation_fails(self):
+        csrf = self._autenticar(self.user_row, "UsuarioForte#2026")
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.user_row), \
+             patch.object(database, "revogar_sessoes_usuario", side_effect=RuntimeError("database offline")):
+            resposta = self.client.post(
+                "/logout",
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+
+        self.assertEqual(resposta.status_code, 503)
+        self.assertIsNone(self.client.get_cookie("session", domain="app.budgetcontrol.local"))
+
+    def test_05f_reset_token_is_consumed_once_across_concurrent_requests(self):
+        lock = threading.Lock()
+        estado = {"consumido": False, "senhas_atualizadas": 0}
+        resultados = []
+
+        class FakeCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, sql, _params=None):
+                self.row = None
+                if "SELECT v.id, u.id" in sql:
+                    if not estado["consumido"]:
+                        self.row = (7, 2, "analista", "Analista", "analista@empresa.local")
+                elif "UPDATE verificacoes_conta_otp" in sql:
+                    estado["consumido"] = True
+                elif "UPDATE usuarios" in sql:
+                    estado["senhas_atualizadas"] += 1
+
+            def fetchone(self):
+                return self.row
+
+        class FakeConnection:
+            def __init__(self):
+                self.autocommit = True
+
+            def cursor(self):
+                return FakeCursor()
+
+            def commit(self):
+                return None
+
+            def rollback(self):
+                return None
+
+        @contextmanager
+        def fake_get_db_connection():
+            with lock:
+                yield FakeConnection()
+
+        def consume():
+            try:
+                database.consumir_reset_token_otp_e_redefinir_senha(
+                    "test-token-for-concurrent-use", "NovaSenhaForte#2026"
+                )
+                resultados.append("sucesso")
+            except ValueError:
+                resultados.append("rejeitado")
+
+        with patch.object(database, "get_db_connection", fake_get_db_connection), \
+             patch.object(database, "_garantir_coluna_permissoes"), \
+             patch.object(database, "_hash_senha", return_value="hash-de-teste"), \
+             patch.object(database, "invalidar_cache_usuario"):
+            threads = [threading.Thread(target=consume) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=5)
+
+        self.assertTrue(all(not thread.is_alive() for thread in threads))
+        self.assertCountEqual(resultados, ["sucesso", "rejeitado"])
+        self.assertEqual(estado["senhas_atualizadas"], 1)
+
+    def test_05g_default_proxy_policy_ignores_untrusted_forwarded_headers(self):
+        self.assertEqual(config.TRUSTED_PROXY_COUNT, 0)
+        from flask import request, request_started
+
+        observado = {}
+
+        def capturar_request(_sender, **_kwargs):
+            observado.update(
+                ip=request.remote_addr,
+                esquema=request.scheme,
+                host=request.host,
+            )
+
+        request_started.connect(capturar_request, app_module.app, weak=False)
+        try:
+            with patch.object(database, "preaquecer_pool_async"), \
+                 patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)):
+                resposta = app_module.app.test_client().get(
+                    "/login",
+                    base_url="http://app.budgetcontrol.local",
+                    headers={
+                        "X-Forwarded-For": "198.51.100.23",
+                        "X-Forwarded-Proto": "https",
+                        "X-Forwarded-Host": "supplied.example",
+                    },
+                )
+        finally:
+            request_started.disconnect(capturar_request, app_module.app)
+
+        self.assertEqual(resposta.status_code, 301)
+        self.assertEqual(observado, {
+            "ip": "127.0.0.1",
+            "esquema": "http",
+            "host": "app.budgetcontrol.local",
+        })
+
+    def test_05h_report_intervals_are_bounded_before_database_access(self):
+        inicio, fim = app_module._validar_intervalo_datas("2020-01-01", "2030-01-01")
+        self.assertEqual((inicio, fim), ("2020-01-01", "2030-01-01"))
+        with self.assertRaises(ValueError):
+            app_module._validar_intervalo_datas("2020-01-01", "2030-01-02")
+        with self.assertRaises(ValueError):
+            app_module._validar_intervalo_datas("2030-01-02", "2030-01-01")
+        with self.assertRaises(ValueError):
+            app_module._validar_intervalo_datas("0001-01-01", "9999-12-31")
+
+        self._autenticar(self.admin_row, "AdminForte#2026")
+        intervalos = "data_inicio=0001-01-01&data_fim=9999-12-31"
+        endpoints = (
+            "/api/despesas?" + intervalos,
+            "/api/dados?" + intervalos,
+            "/api/exportar-pdf?" + intervalos,
+            "/api/exportar-csv?" + intervalos,
+        )
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(database, "buscar_despesas_periodo") as buscar_despesas, \
+             patch.object(database, "buscar_dados_periodo") as buscar_dados:
+            respostas = [self.client.get(path, base_url=self.https_url) for path in endpoints]
+
+        self.assertEqual([resposta.status_code for resposta in respostas], [400, 400, 400, 400])
+        buscar_despesas.assert_not_called()
+        buscar_dados.assert_not_called()
+
+    def test_05i_detailed_reports_reject_more_than_maximum_rows(self):
+        self._autenticar(self.admin_row, "AdminForte#2026")
+        com_excesso = [None] * (database.MAX_DESPESAS_POR_CONSULTA + 1)
+        paths = (
+            "/api/despesas",
+            "/api/exportar-csv",
+            "/api/exportar-pdf?visao=detalhada",
+        )
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(database, "buscar_despesas_periodo", return_value=com_excesso):
+            respostas = [self.client.get(path, base_url=self.https_url) for path in paths]
+
+        self.assertEqual([resposta.status_code for resposta in respostas], [422, 422, 422])
+        self.assertTrue(all("10.000" in resposta.get_json()["erro"] for resposta in respostas))
+
+    def test_05j_report_queries_use_local_timeout_and_bounded_detail_limit(self):
+        class FakeCursor:
+            def __init__(self):
+                self.executions = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, sql, params=None):
+                self.executions.append((sql, params))
+
+            def fetchall(self):
+                return []
+
+        class FakeConnection:
+            def __init__(self):
+                self.autocommit = True
+                self.fake_cursor = FakeCursor()
+                self.commits = 0
+                self.rollbacks = 0
+
+            def cursor(self):
+                return self.fake_cursor
+
+            def commit(self):
+                self.commits += 1
+
+            def rollback(self):
+                self.rollbacks += 1
+
+        conn = FakeConnection()
+
+        @contextmanager
+        def fake_get_db_connection():
+            yield conn
+
+        with patch.object(database, "get_db_connection", fake_get_db_connection), \
+             patch.object(database, "_garantir_coluna_setor_destino"):
+            database.buscar_dados_periodo("2026-01-01", "2026-12-31")
+            database.buscar_despesas_periodo("2026-01-01", "2026-12-31")
+
+        summary_timeout_sql, summary_timeout_params = conn.fake_cursor.executions[0]
+        summary_sql, _summary_params = conn.fake_cursor.executions[1]
+        detail_timeout_sql, detail_timeout_params = conn.fake_cursor.executions[2]
+        detail_sql, detail_params = conn.fake_cursor.executions[3]
+        self.assertIn("set_config('statement_timeout'", summary_timeout_sql)
+        self.assertIn("set_config('statement_timeout'", detail_timeout_sql)
+        self.assertEqual(summary_timeout_params, ("15000ms",))
+        self.assertEqual(detail_timeout_params, ("15000ms",))
+        self.assertIn("generate_series", summary_sql)
+        self.assertIn("LIMIT %s", detail_sql)
+        self.assertEqual(detail_params[-1], database.MAX_DESPESAS_POR_CONSULTA + 1)
+        self.assertTrue(conn.autocommit)
+        self.assertEqual(conn.commits, 2)
 
     def test_06_cors_blocks_unauthorized_origin_and_allows_whitelist(self):
         self._autenticar(self.admin_row, "AdminForte#2026")
@@ -794,10 +1111,32 @@ class SecurityVerificationSuite(unittest.TestCase):
         self.assertIn("nome de usuário", msg.lower())
 
     def test_23_password_validation_endpoints(self):
-        """Testes dos endpoints de validação e troca de senha."""
-        # 1. Endpoint GET /api/validar-senha com senha fraca -> retorna erros
-        r_fraca = self.client.get(
-            "/api/validar-senha?senha=Fracooo",
+        """Testa o contrato POST protegido de validação e troca de senha."""
+        csrf_publico = self._obter_csrf()
+        r_get = self.client.get(
+            "/api/validar-senha?senha=Senha@123Forte",
+            base_url=self.https_url,
+        )
+        self.assertEqual(r_get.status_code, 405)
+        r_sem_csrf = self.client.post(
+            "/api/validar-senha",
+            json={"senha": "Senha@123Forte"},
+            base_url=self.https_url,
+        )
+        self.assertEqual(r_sem_csrf.status_code, 403)
+        r_tipo_invalido = self.client.post(
+            "/api/validar-senha",
+            json={"senha": ["Senha@123Forte"]},
+            headers={"X-CSRF-Token": csrf_publico},
+            base_url=self.https_url,
+        )
+        self.assertEqual(r_tipo_invalido.status_code, 400)
+
+        # 1. POST com senha fraca retorna feedback sem colocar o valor na URL
+        r_fraca = self.client.post(
+            "/api/validar-senha",
+            json={"senha": "Fracooo"},
+            headers={"X-CSRF-Token": csrf_publico},
             base_url=self.https_url,
         )
         self.assertEqual(r_fraca.status_code, 200)
@@ -806,9 +1145,11 @@ class SecurityVerificationSuite(unittest.TestCase):
         self.assertGreater(len(data["erros"]), 0)
         self.assertGreater(len(data["sugestoes"]), 0)
 
-        # 2. Endpoint GET /api/validar-senha com senha válida -> retorna valida=true
-        r_ok = self.client.get(
-            "/api/validar-senha?senha=Senha@123Forte",
+        # 2. POST com senha válida retorna valida=true
+        r_ok = self.client.post(
+            "/api/validar-senha",
+            json={"senha": "Senha@123Forte"},
+            headers={"X-CSRF-Token": csrf_publico},
             base_url=self.https_url,
         )
         self.assertEqual(r_ok.status_code, 200)
@@ -846,6 +1187,100 @@ class SecurityVerificationSuite(unittest.TestCase):
             self.assertEqual(r_ok_change.status_code, 200)
             data_ok_change = r_ok_change.get_json()
             self.assertTrue(data_ok_change.get("sucesso", False))
+
+    def test_23b_json_contract_rejects_non_objects_and_coerced_security_flags(self):
+        csrf = self._autenticar(self.admin_row, "AdminForte#2026")
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(database, "atualizar_usuario") as atualizar_usuario, \
+             patch.object(database, "atualizar_setor") as atualizar_setor:
+            resposta_array = self.client.put(
+                "/api/usuarios/2",
+                json=[{"ativo": True}],
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            resposta_ativo_texto = self.client.put(
+                "/api/usuarios/2",
+                json={"nome_completo": "Usuário", "tipo": "usuario", "ativo": "false"},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            resposta_campo_desconhecido = self.client.put(
+                "/api/usuarios/2",
+                json={"nome_completo": "Usuário", "tipo": "usuario", "ativo": True, "tipo_admin": True},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+            resposta_setor_texto = self.client.put(
+                "/api/setores/1",
+                json={"nome": "TI", "descricao": "", "realiza_compras": "false"},
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+
+        self.assertEqual(resposta_array.status_code, 400)
+        self.assertEqual(resposta_ativo_texto.status_code, 400)
+        self.assertEqual(resposta_campo_desconhecido.status_code, 400)
+        self.assertEqual(resposta_setor_texto.status_code, 400)
+        atualizar_usuario.assert_not_called()
+        atualizar_setor.assert_not_called()
+        self.assertFalse(database.normalizar_permissoes({"despesas_excluir": "false"})["despesas_excluir"])
+        with self.assertRaisesRegex(ValueError, "Cada permissão"):
+            database.validar_permissoes_entrada({"despesas_excluir": "false"})
+        with self.assertRaisesRegex(ValueError, "desconhecidas"):
+            database.validar_permissoes_entrada({"admin": True})
+
+    def test_23c_expense_schema_accepts_frontend_select_ids_as_numeric_strings(self):
+        csrf = self._autenticar(self.admin_row, "AdminForte#2026")
+        payload = {
+            "descricao": "Despesa de teste",
+            "valor": 10.5,
+            "data_compra": "2026-12-20",
+            "setor_id": "1",
+            "setor_destino_id": "2",
+            "fornecedor_id": "3",
+            "categoria_id": "4",
+            "destino": "Escritório",
+        }
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(database, "cadastrar_despesa", return_value={"id": 99}) as cadastrar:
+            resposta = self.client.post(
+                "/api/despesas",
+                json=payload,
+                headers={"X-CSRF-Token": csrf},
+                base_url=self.https_url,
+            )
+
+        self.assertEqual(resposta.status_code, 201)
+        self.assertEqual(cadastrar.call_args.kwargs["setor_id"], 1)
+        self.assertEqual(cadastrar.call_args.kwargs["setor_destino_id"], 2)
+
+    def test_25_runtime_schema_guards_are_read_only(self):
+        with patch.object(database, "_schema_setor_destino_ok", False), \
+             patch.object(database, "_schema_permissoes_ok", False), \
+             patch.object(database, "_schema_config_empresa_ok", False), \
+             patch.object(database, "_verificar_schema_em_leitura") as verificar:
+            database._garantir_coluna_setor_destino()
+            database._garantir_coluna_permissoes()
+            database._garantir_tabela_config_empresa()
+
+        self.assertEqual(verificar.call_count, 3)
+        for chamadas in verificar.call_args_list:
+            consultas = chamadas.args[0]
+            self.assertTrue(consultas)
+            self.assertTrue(all(consulta.lstrip().upper().startswith("SELECT ") for consulta in consultas))
+            self.assertFalse(any("CREATE " in consulta.upper() or "ALTER " in consulta.upper() for consulta in consultas))
+
+    def test_26_runtime_migration_separates_application_role_without_destructive_sql(self):
+        migration = (REPO_DIR / "DB scripts" / "migration_runtime_least_privilege.sql").read_text(encoding="utf-8")
+        migration_upper = migration.upper()
+        self.assertIn("CREATE ROLE BUDGETCONTROL_APP", migration_upper)
+        self.assertIn("NOBYPASSRLS", migration_upper)
+        self.assertIn("NOLOGIN", migration_upper)
+        self.assertIn("GRANT USAGE, SELECT, UPDATE ON SEQUENCE", migration_upper)
+        self.assertIn("TO BUDGETCONTROL_APP", migration_upper)
+        self.assertNotRegex(migration_upper, r"\bDROP\s+(TABLE|COLUMN|POLICY|ROLE)\b")
+        self.assertNotRegex(migration_upper, r"\bTRUNCATE\b")
 
     def test_24_password_hash_with_validation(self):
         """Teste que _hash_senha agora valida complexidade."""

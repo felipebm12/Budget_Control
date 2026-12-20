@@ -81,12 +81,12 @@ def _hash_senha(nova_senha: str, username: str = "", nome_completo: str = "") ->
 import password_validation
 ```
 
-#### Novo Endpoint: `GET /api/validar-senha`
-**Propósito:** Validação em tempo real para feedback visual sem enviar dados sensíveis.
+#### Endpoint: `POST /api/validar-senha`
+**Propósito:** Validação em tempo real para feedback visual. A senha é enviada no corpo JSON e a chamada exige token CSRF.
 
 **Rate limit:** 30 validações por IP a cada 60 segundos
 
-**Query param:** `?senha=SenhaExemplo123@abc`
+**Corpo JSON:** `{"senha":"SenhaExemplo123@abc"}`
 
 **Resposta:**
 ```json
@@ -100,6 +100,8 @@ import password_validation
 
 **Status codes:**
 - `200` → Validação completada (sucesso ou erro de senha)
+- `400` → JSON ausente, raiz diferente de objeto ou campo `senha` com tipo inválido
+- `403` → Token CSRF ausente ou inválido
 - `429` → Rate limit excedido para o IP
 
 #### Rota `POST /api/trocar-senha` atualizada:
@@ -130,8 +132,8 @@ Adicionados 3 novos testes (testes 22, 23, 24):
 - Rejeita senhas com username integrado
 
 #### Teste 23: `test_23_password_validation_endpoints`
-- Testa GET `/api/validar-senha` com senha fraca
-- Testa GET `/api/validar-senha` com senha válida
+- Testa POST `/api/validar-senha` com senha fraca e token CSRF
+- Testa POST `/api/validar-senha` com senha válida e token CSRF
 - Testa POST `/api/trocar-senha` com senha fraca (400, com sugestões)
 - Testa POST `/api/trocar-senha` com senha válida (200, sucesso)
 
@@ -141,7 +143,7 @@ Adicionados 3 novos testes (testes 22, 23, 24):
 - Valida que `_hash_senha()` rejeita sem especiais
 - Valida que `_hash_senha()` aceita e cria hash válido para senhas complexas
 
-**Status:** ✅ Todos os 24 testes de segurança passam (incluindo os 21 testes pré-existentes)
+**Status:** A suíte de segurança atual contém 35 testes. A execução local mais recente passou integralmente em Python 3.14.
 
 ## 🚀 Como Usar
 
@@ -182,7 +184,14 @@ except ValueError as e:
 **Validação em tempo real com barra de força:**
 ```javascript
 async function atualizarForcaSenha(senha) {
-    const response = await fetch(`/api/validar-senha?senha=${encodeURIComponent(senha)}`);
+    const response = await fetch("/api/validar-senha", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]')?.content || ""
+        },
+        body: JSON.stringify({ senha })
+    });
     const data = await response.json();
     
     // Atualizar UI com `data.forca` (0-100)
@@ -214,7 +223,7 @@ GET /minha-conta
 ↓
 Usuário preenche nova senha
 ↓
-Frontend: GET /api/validar-senha?senha=X
+Frontend: POST /api/validar-senha com { "senha": "..." } e token CSRF
          ↓ Atualiza indicador visual
 ↓
 POST /api/trocar-senha
@@ -303,11 +312,12 @@ Força: 85/100 (maiúsculas + minúsculas + 15 chars)
 **Esperado:** Levanta `ValueError` se < 10 chars ou falta número/especial
 **Solução:** Passar senha com 10+ chars, números e especiais
 
-### GET `/api/validar-senha` sempre retorna erro mesmo com senha boa
+### POST `/api/validar-senha` sempre retorna erro mesmo com senha boa
 **Verificar:**
 - Senha tem pelo menos 10 caracteres?
 - Senha tem número e especial?
 - IP não excedeu rate limit (30/min)?
+- A chamada inclui JSON e token CSRF?
 
 ## 📝 Notas de Implementação
 

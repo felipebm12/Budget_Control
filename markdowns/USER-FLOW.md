@@ -80,6 +80,8 @@ sequenceDiagram
 - Se o usuário acessou uma URL protegida antes do login, o parâmetro `next` é validado contra *Open Redirect*.
 - Ao exceder o limite de tentativas ou acionar lockout progressivo, o sistema retorna HTTP `429` com `Retry-After` e tempo restante amigável.
 - Alterações de permissões, status ou senha incrementam `session_version` e desconectam sessões antigas automaticamente.
+- Ao sair, a versão de sessão é incrementada e todos os dispositivos conectados à conta precisam autenticar novamente. Se o banco estiver indisponível, o navegador encerra a sessão local e o sistema informa que a revogação das outras sessões não foi confirmada.
+- Consultas e exportações de despesas aceitam períodos de até 10 anos. Listagens e arquivos detalhados com mais de 10.000 despesas pedem redução do período ou filtros adicionais.
 
 ---
 

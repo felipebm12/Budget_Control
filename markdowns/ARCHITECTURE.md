@@ -51,6 +51,7 @@ Budget_Control/
 │   ├── add_usuarios.sql               # Tabelas usuarios e tokens_recuperacao_senha + admin inicial
 │   ├── security_hardening_rls.sql     # RLS nas tabelas base e session_version
 │   ├── migration_otp_conta_ratelimit.sql # Colunas telefone/email_confirmado/supabase_auth_id + verificacoes_conta_otp e rate_limits (RLS)
+│   ├── migration_runtime_least_privilege.sql # Schema explícito, role de runtime sem DDL/BYPASSRLS e políticas internas
 │   ├── inserts.sql / teste.sql        # Carga e testes SQL
 │   └── rollbacksec.sql                # Reversão de migrações
 ├── Exportações/                       # PDFs gerados em tempo de execução
@@ -98,10 +99,10 @@ sequenceDiagram
 
 ### Detalhes do Ciclo
 1. **`before_request` (`_proteger_csrf_e_rate_limit_api`):** para `POST`, `PUT`, `DELETE` e `PATCH`, compara `Origin` ou `Referer` contra `request.host` (ou `ALLOWED_ORIGINS`) e valida o token CSRF de sessão (`X-CSRF-Token` ou `_csrf_token`) via `hmac.compare_digest`.
-2. **Autenticação e Sessão:** `Flask-Login` invoca `load_user(session_id)` validando `id` e `session_version`, com cache opcional configurável por `USER_CACHE_TTL` (padrão `0` em produção para consistência imediata entre workers Gunicorn, invalidado via `invalidar_cache_usuario`).
+2. **Autenticação e Sessão:** `Flask-Login` invoca `load_user(session_id)` validando `id` e `session_version`, com cache opcional configurável por `USER_CACHE_TTL` (padrão `0` em produção para consistência imediata entre workers Gunicorn, invalidado via `invalidar_cache_usuario`). O logout incrementa `session_version` para revogar sessões da conta em todos os workers.
 3. **Context Processor:** `_injetar_csrf_templates()` injeta `csrf_token()`, `empresa_config`, `recaptcha_habilitado` e `recaptcha_site_key` nos templates Jinja2.
 4. **Autorização:** rotas protegem acesso via `@login_required`, `@admin_required` e verificações explícitas `current_user.tem_permissao("<chave>")`.
-5. **Camada de Dados:** `database.py` obtém conexão via `get_db_connection()` (autocommit habilitado por padrão para reduzir roundtrips remotos em leituras; transações explícitas quando há operações em lote).
+5. **Camada de Dados:** `database.py` obtém conexão via `get_db_connection()` (autocommit habilitado por padrão para reduzir roundtrips remotos em leituras; `_get_db_transaction()` abre transação explícita para alterações compostas, inclusive consumo de tokens de senha e invalidação de desafios).
 6. **`after_request` (`_aplicar_headers_seguranca`):** injeta cabeçalhos de segurança (`CSP` escopada para reCAPTCHA apenas em `/login` e `/esqueci-senha`, `HSTS`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) e define `Cache-Control`.
 
 ---
@@ -135,7 +136,7 @@ erDiagram
 - **`configuracoes_empresa`:** tabela singleton (`id = 1`) com `nome_empresa`, `icone_tipo`, `icone_preset`, `icone_imagem` (Data URL) e `atualizado_em`.
 
 ### Evolução Idempotente de Schema
-Além dos scripts em `DB scripts/`, `database.py` executa verificações idempotentes sob demanda com lock por processo (`_garantir_coluna_setor_destino`, `_garantir_coluna_permissoes`, `_garantir_tabela_config_empresa`), garantindo evolução retrocompatível sem downtime.
+As migrações em `DB scripts/` são responsáveis por alterar o schema. `database.py` verifica em modo somente leitura, uma vez por worker, se as colunas/tabelas necessárias existem e se a role tem leitura. A role de runtime não executa DDL. Aplique as migrações antes de iniciar a versão correspondente do aplicativo.
 
 ---
 
@@ -170,11 +171,11 @@ reset_senha.py ──▶ database.py ──▶ config.py
 | Vetor / Requisito | Controle Implementado |
 |---|---|
 | **Senhas** | Hash `bcrypt` (cost 12); mínimo de 8 caracteres; dummy hash constante (`_DUMMY_BCRYPT_HASH`) para mitigar enumeração via *Timing Attack*. |
-| **Força Bruta, Flood e Monitoramento** | `ProxyFix` (`TRUSTED_PROXY_COUNT`) contra spoof de `X-Forwarded-For`, rate limiting com suporte opcional a **Redis** (`REDIS_URL`, script Lua atômico `INCR`/`EXPIRE`) e fallback automático em memória, `ThreadPoolExecutor(max_workers=2)` para SMTP, logger rotativo `Logs/security.log` e alerta assíncrono opcional via `SECURITY_ALERT_EMAIL`. |
+| **Força Bruta, Flood e Monitoramento** | `ProxyFix` (`TRUSTED_PROXY_COUNT=0` por padrão e habilitação somente com cadeia de proxies verificada e origin protegido) contra spoof dos cabeçalhos forwarded. Limite de 10 anos por intervalo de relatório, timeout SQL local de 15s e máximo de 10.000 despesas detalhadas por resposta/exportação. Rate limiting com suporte opcional a **Redis** (`REDIS_URL`, script Lua atômico `INCR`/`EXPIRE`) e fallback automático em memória, `ThreadPoolExecutor(max_workers=2)` para SMTP, logger rotativo `Logs/security.log` e alerta assíncrono opcional via `SECURITY_ALERT_EMAIL`. |
 | **Recuperação de Senha** | Token de 256 bits (`secrets.token_urlsafe(32)`), persistido apenas como hash **SHA-256**, uso único, expiração padrão de 30 min, resposta genérica anti-enumeração, `APP_BASE_URL` obrigatória em produção (contra Host Header Injection) e supressão de token nos logs fora de `FLASK_DEBUG`. |
-| **Sessões e HTTPS** | `FORCE_HTTPS=1` (redirecionamento `301` em produção), `SECRET_KEY` obrigatória (>= 32 chars), cookies `SESSION_COOKIE_*` e `REMEMBER_COOKIE_*` com `HttpOnly`, `SameSite="Lax"`, `Secure=True`, rotação de `_csrf_token` + `session.clear()` no login, `/logout` restrito a `POST`, `session_version` para revogação imediata e `USER_CACHE_TTL=0`. |
+| **Sessões e HTTPS** | `FORCE_HTTPS=1` (redirecionamento `301` em produção), `SECRET_KEY` obrigatória (>= 32 chars), cookies `SESSION_COOKIE_*` e `REMEMBER_COOKIE_*` com `HttpOnly`, `SameSite="Lax"`, `Secure=True`, rotação de `_csrf_token` + `session.clear()` no login, `/logout` restrito a `POST`, incremento de `session_version` no logout para revogar todas as sessões da conta e `USER_CACHE_TTL=0`. |
 | **CSRF e CORS** | Token CSRF por sessão (`_csrf_token` / `X-CSRF-Token` automático no `fetch`) validado via `hmac.compare_digest` + validação estrita de `Origin` em `/api/*` (todos os métodos HTTP) contra mesma origem ou whitelist `ALLOWED_ORIGINS` (bloqueio `403`). |
-| **Banco de Dados (RLS)** | Row Level Security habilitado em todas as 11 tabelas do schema `public` (`DB scripts/security_hardening_rls.sql` + criação idempotente de `configuracoes_empresa`). |
+| **Banco de Dados (RLS)** | Row Level Security nas 13 tabelas do domínio. `budgetcontrol_app` é uma role `NOLOGIN`, sem `BYPASSRLS` e sem DDL. O acesso do backend requer uma role LOGIN dedicada que seja membro dela. As roles públicas `anon` e `authenticated` não recebem políticas de acesso. |
 | **Upload de Logo da Empresa** | Restrito a `@admin_required`, decodificação Base64 estrita (`validate=True`), limite de `160 KB` reais e verificação de *magic bytes* (PNG, JPEG, WebP) em `_validar_imagem_logo_data_url`. |
 | **Open Redirect & Path Traversal** | `_url_redirecionamento_segura` bloqueia `next` externo; `/fonts/<arquivo>` restringe whitelist de extensões de fonte (`.ttf`, `.otf`, `.woff`, `.woff2`); `MAX_CONTENT_LENGTH` limita payloads (2 MB padrão). |
 | **SQL Injection** | 100% das queries em `database.py` utilizam placeholders parametrizados (`%s`) do `psycopg2`. |

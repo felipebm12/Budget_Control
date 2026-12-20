@@ -49,7 +49,7 @@ SECRET_KEY = _secret_key_env
 _cookie_secure_default = "0" if FLASK_DEBUG else "1"
 SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", _cookie_secure_default).strip().lower() in ("1", "true", "yes")
 FORCE_HTTPS = os.getenv("FORCE_HTTPS", "0" if FLASK_DEBUG else "1").strip().lower() in ("1", "true", "yes")
-TRUSTED_PROXY_COUNT = max(0, int(os.getenv("TRUSTED_PROXY_COUNT", "1")))
+TRUSTED_PROXY_COUNT = max(0, int(os.getenv("TRUSTED_PROXY_COUNT", "0")))
 USER_CACHE_TTL = max(0.0, float(os.getenv("USER_CACHE_TTL", "0")))
 MAX_CONTENT_LENGTH = max(262_144, int(os.getenv("MAX_CONTENT_LENGTH", str(2 * 1024 * 1024))))  # 2 MB padrão
 
