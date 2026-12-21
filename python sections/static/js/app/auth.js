@@ -56,9 +56,12 @@
     if (btnToggle && inputSenha && icoFechado && icoAberto) {
       btnToggle.addEventListener("click", () => {
         const visivel = inputSenha.type === "text";
-        inputSenha.type = visivel ? "password" : "text";
-        icoFechado.style.display = visivel ? "" : "none";
-        icoAberto.style.display = visivel ? "none" : "";
+        const proximoVisivel = !visivel;
+        inputSenha.type = proximoVisivel ? "text" : "password";
+        icoFechado.style.display = proximoVisivel ? "none" : "";
+        icoAberto.style.display = proximoVisivel ? "" : "none";
+        btnToggle.setAttribute("aria-pressed", String(proximoVisivel));
+        btnToggle.setAttribute("aria-label", proximoVisivel ? "Ocultar senha" : "Mostrar senha");
       });
     }
 
