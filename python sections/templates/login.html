@@ -53,13 +53,13 @@
     <form method="POST" action="/login" id="form-login" novalidate>
       <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
       <div class="login-form-grupo">
-        <label for="username">Usuário</label>
+        <label for="username">Email</label>
         <div class="login-input-wrap">
           <input
             type="text"
             id="username"
             name="username"
-            placeholder="Digite seu usuário"
+            placeholder="Digite seu e-mail"
             autocomplete="username"
             autocorrect="off"
             autocapitalize="none"

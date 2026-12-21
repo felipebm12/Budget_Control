@@ -78,7 +78,7 @@
     formLogin.addEventListener("submit", (e) => {
       let primeiroErro = null;
       if (inputUser && !inputUser.value.trim()) {
-        mostrarErroAuth(inputUser, "Informe seu nome de usuário para entrar.");
+        mostrarErroAuth(inputUser, "Informe seu e-mail para entrar.");
         primeiroErro = primeiroErro || inputUser;
       }
       if (inputSenha && !inputSenha.value) {
