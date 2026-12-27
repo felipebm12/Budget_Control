@@ -91,10 +91,11 @@ o resto do sistema:
 ----------------------------------------------------------------------
 7. CORES DOS RELATORIOS EXPORTADOS EM PDF
 ----------------------------------------------------------------------
-Os PDFs gerados tem paleta propria no Python:
+Os PDFs gerados seguem a paleta corporativa alinhada ao Design System:
 - Arquivo: python sections/report.py
-- Linhas 15 a 24:
-  COR_PRIMARIA   = colors.HexColor("#DB7E04")  (Cabecalho da tabela no PDF)
-  COR_PRIMARIA_E = colors.HexColor("#B5670A")  (Linha da soma total)
-  COR_ZEBRA      = colors.HexColor("#FFF8EE")  (Cor das linhas alternadas)
+- Constantes principais:
+  COR_PRIMARIA   = colors.HexColor("#D9642B")  (Faixa topo, divisoria, emblema e cabecalho da tabela)
+  COR_PRIMARIA_E = colors.HexColor("#B8501F")  (Linha da soma total e nome da empresa)
+  COR_TOTAL_BG   = colors.HexColor("#FDF0E8")  (Fundo da linha de totais)
+  COR_ZEBRA      = colors.HexColor("#FCFAF8")  (Cor das linhas alternadas)
 ======================================================================

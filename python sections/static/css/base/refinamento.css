@@ -62,6 +62,22 @@ main { max-width: 1360px; }
   overflow: hidden;
 }
 
+.header-logo--img {
+  width: auto;
+  min-width: 44px;
+  max-width: 148px;
+  height: 44px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+@media (max-width: 480px) {
+  .header-logo--img {
+    max-width: 110px;
+    padding: 3px 6px;
+  }
+}
+
 .header-brand h1 { font-size: 1.125rem; letter-spacing: -.015em; }
 .header-brand p { color: rgba(255, 245, 238, .9); opacity: 1; }
 

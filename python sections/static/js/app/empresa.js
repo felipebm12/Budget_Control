@@ -68,7 +68,11 @@ function obterSvgIconeEmpresa(chave) {
 
 function renderizarIconeEmElemento(container, cfg) {
   if (!container) return;
-  if (cfg.icone_tipo === "upload" && cfg.icone_imagem) {
+  const usaUpload = Boolean(cfg.icone_tipo === "upload" && cfg.icone_imagem);
+  if (container.classList.contains("header-logo")) {
+    container.classList.toggle("header-logo--img", usaUpload);
+  }
+  if (usaUpload) {
     container.innerHTML = "";
     const img = document.createElement("img");
     img.src = cfg.icone_imagem;
@@ -230,29 +234,64 @@ aplicarIdentidadeNoCabecalho(empresaConfigAtual);
         reject(new Error("A imagem é muito grande (máximo 4 MB). Escolha um arquivo menor."));
         return;
       }
+      const MAX_LARGURA = 480;
+      const MAX_ALTURA = 240;
+      const MAX_DATA_URL_CHARS = 390_000;
+
       const reader = new FileReader();
       reader.onerror = () => reject(new Error("Não foi possível ler o arquivo selecionado."));
       reader.onload = () => {
         const img = new Image();
         img.onerror = () => reject(new Error("Arquivo de imagem inválido ou corrompido."));
         img.onload = () => {
-          const tamanho = 128;
+          const escalaBase = Math.min(1, MAX_LARGURA / img.width, MAX_ALTURA / img.height);
           const canvas = document.createElement("canvas");
-          canvas.width = tamanho;
-          canvas.height = tamanho;
           const ctx = canvas.getContext("2d");
-          ctx.clearRect(0, 0, tamanho, tamanho);
+          if (!ctx) {
+            reject(new Error("Não foi possível processar a imagem no navegador."));
+            return;
+          }
 
-          // Centraliza mantendo proporção (cover suave)
-          const escala = Math.max(tamanho / img.width, tamanho / img.height);
-          const w = img.width * escala;
-          const h = img.height * escala;
-          const dx = (tamanho - w) / 2;
-          const dy = (tamanho - h) / 2;
-          ctx.drawImage(img, dx, dy, w, h);
+          function desenhar(fator, fundoBranco = false) {
+            const w = Math.max(1, Math.round(img.width * escalaBase * fator));
+            const h = Math.max(1, Math.round(img.height * escalaBase * fator));
+            canvas.width = w;
+            canvas.height = h;
+            ctx.clearRect(0, 0, w, h);
+            if (fundoBranco) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, w, h);
+            }
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(img, 0, 0, w, h);
+          }
 
-          const dataUrl = canvas.toDataURL("image/png", 0.92);
-          resolve(dataUrl);
+          const fatores = [1, 0.8, 0.64, 0.5];
+          for (const fator of fatores) {
+            desenhar(fator, false);
+            const pngUrl = canvas.toDataURL("image/png");
+            if (pngUrl.length <= MAX_DATA_URL_CHARS) {
+              resolve(pngUrl);
+              return;
+            }
+            const webpUrl = canvas.toDataURL("image/webp", 0.9);
+            if (webpUrl.startsWith("data:image/webp;base64,") && webpUrl.length <= MAX_DATA_URL_CHARS) {
+              resolve(webpUrl);
+              return;
+            }
+          }
+
+          for (const fator of [0.8, 0.64, 0.5]) {
+            desenhar(fator, true);
+            const jpgUrl = canvas.toDataURL("image/jpeg", 0.88);
+            if (jpgUrl.length <= MAX_DATA_URL_CHARS) {
+              resolve(jpgUrl);
+              return;
+            }
+          }
+
+          reject(new Error("A imagem ainda excede o limite de 300 KB após otimização. Escolha uma logo mais leve."));
         };
         img.src = reader.result;
       };

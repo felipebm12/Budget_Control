@@ -2,7 +2,7 @@
 <header>
   <div class="header-content">
     <div class="header-brand">
-      <div class="header-logo" id="header-brand-logo">
+      <div class="header-logo{% if empresa_config.icone_tipo == 'upload' and empresa_config.icone_imagem %} header-logo--img{% endif %}" id="header-brand-logo">
         {% include "partials/empresa_icone.html" %}
       </div>
       <div>

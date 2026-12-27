@@ -3155,6 +3155,7 @@ def api_exportar_resumo_setor_pdf():
             else database.calcular_status_orcamento(pct_geral, total_orcado, total_gasto)
         )
 
+        empresa_config = database.obter_configuracao_empresa()
         report.gerar_pdf_resumo_setores(
             setores=setores,
             ano=ano,
@@ -3164,6 +3165,7 @@ def api_exportar_resumo_setor_pdf():
             percentual_geral_fmt=database._fmt_percentual(pct_geral),
             status_geral=status_geral,
             arquivo_destino=buffer_pdf,
+            empresa_config=empresa_config,
         )
 
         buffer_pdf.seek(0)
@@ -3344,13 +3346,27 @@ def api_exportar_pdf():
             total_gasto_num = sum(d["valor"] for d in despesas)
             total_gasto_fmt = database._fmt_moeda(total_gasto_num)
 
+            empresa_config = database.obter_configuracao_empresa()
+            try:
+                filtros_ativos = database.buscar_nomes_filtros(
+                    setor_id=setor_id,
+                    setor_destino_id=setor_destino_id,
+                    fornecedor_id=fornecedor_id,
+                    categoria_id=categoria_id,
+                )
+            except Exception as e:
+                log.warning(f"Não foi possível resolver nomes dos filtros para o PDF detalhado: {e}")
+                filtros_ativos = []
+
             nome_arquivo = f"Despesas_Empresariais_{timestamp}.pdf"
 
             report.gerar_pdf_detalhado(
                 despesas=despesas,
                 periodo_texto=periodo_texto,
                 total_gasto=total_gasto_fmt,
-                arquivo_destino=buffer_pdf
+                arquivo_destino=buffer_pdf,
+                empresa_config=empresa_config,
+                filtros_ativos=filtros_ativos,
             )
         else:
             meses = database.buscar_dados_periodo(
@@ -3361,8 +3377,48 @@ def api_exportar_pdf():
                 fornecedor_id=fornecedor_id,
                 categoria_id=categoria_id
             )
+            empresa_config = database.obter_configuracao_empresa()
+            try:
+                filtros_ativos = database.buscar_nomes_filtros(
+                    setor_id=setor_id,
+                    setor_destino_id=setor_destino_id,
+                    fornecedor_id=fornecedor_id,
+                    categoria_id=categoria_id,
+                )
+            except Exception as e:
+                log.warning(f"Não foi possível resolver nomes dos filtros para o PDF resumido: {e}")
+                filtros_ativos = []
+
+            total_orcado = sum(float(m.get("orcado", 0)) for m in meses)
+            total_gasto = sum(float(m.get("gasto", 0)) for m in meses)
+            saldo = total_orcado - total_gasto
+            pct_geral = round((total_gasto / total_orcado * 100), 2) if total_orcado > 0 else 0.0
+            status_geral = (
+                "Sem orçamento"
+                if (total_orcado == 0 and total_gasto == 0)
+                else database.calcular_status_orcamento(pct_geral, total_orcado, total_gasto)
+            )
+            resumo_kpis = {
+                "total_orcado": total_orcado,
+                "total_orcado_fmt": database._fmt_moeda(total_orcado),
+                "total_gasto": total_gasto,
+                "total_gasto_fmt": database._fmt_moeda(total_gasto),
+                "saldo": saldo,
+                "saldo_fmt": database._fmt_moeda(saldo),
+                "percentual": pct_geral,
+                "percentual_fmt": database._fmt_percentual(pct_geral),
+                "status": status_geral,
+            }
+
             dados_tabela = [
-                [m["mes"], m["orcado_fmt"], m["gasto_fmt"], m["percentual_fmt"], m["status"]]
+                [
+                    m["mes"],
+                    m["orcado_fmt"],
+                    m["gasto_fmt"],
+                    m.get("saldo_fmt") or database._fmt_moeda(float(m.get("orcado", 0)) - float(m.get("gasto", 0))),
+                    m["percentual_fmt"],
+                    m["status"],
+                ]
                 for m in meses
             ]
 
@@ -3371,7 +3427,10 @@ def api_exportar_pdf():
             report.gerar_pdf_resumo(
                 dados=dados_tabela,
                 periodo_texto=periodo_texto,
-                arquivo_destino=buffer_pdf
+                arquivo_destino=buffer_pdf,
+                empresa_config=empresa_config,
+                filtros_ativos=filtros_ativos,
+                resumo_kpis=resumo_kpis,
             )
 
         buffer_pdf.seek(0)

@@ -186,7 +186,7 @@ Requer permissão `relatorios_exportar` (para PDF e CSV no servidor):
 
 | Formato | Origem | Comportamento |
 |---|---|---|
-| **PDF** | `GET /api/exportar-pdf` ou `/api/orcamentos-setor/resumo/exportar-pdf` | Respeita exatamente os filtros ativos e a visão atual; gera PDF em ReportLab (Google Sans), salva cópia com timestamp em `Exportações/` e inicia download. |
+| **PDF** | `GET /api/exportar-pdf` ou `/api/orcamentos-setor/resumo/exportar-pdf` | Respeita exatamente os filtros ativos e a visão atual; gera PDF em memória (ReportLab + Google Sans, paleta `#D9642B`) com logo e nome da empresa centralizados no topo, faixa de filtros aplicados, 4 cards de KPI, linha de totalização e rodapé `"Página X de Y"`. |
 | **CSV** | `GET /api/exportar-csv` ou `/api/orcamentos-setor/resumo/exportar-csv` | Exporta UTF-8 com BOM (`utf-8-sig`), separador `;`, valores formatados em pt-BR e células sanitizadas contra *CSV Formula Injection*. |
 | **PNG** | Client-side (`html2canvas`) | SweetAlert2 pergunta o escopo da captura (*Dashboard completo*, *Apenas KPIs* ou *Apenas Tabela*) e baixa a imagem PNG diretamente no navegador. |
 
@@ -203,8 +203,8 @@ Exclusivas para usuários com `tipo = 'admin'`:
 
 ### 9.2 Identidade da Empresa
 1. Abre **Identidade da Empresa** no Menu do Sistema (`GET /api/configuracao-empresa`).
-2. Edita o **Nome da Empresa** (com contador `0/80`) e escolhe entre **10 ícones predefinidos** ou **upload de logo** (PNG/JPG/WebP redimensionado automaticamente), visualizando o resultado ao vivo no banner de pré-visualização.
-3. O botão **Salvar Identidade** permanece desativado com dica clara até que haja alteração válida; ao salvar (`PUT /api/configuracao-empresa`), o cabeçalho atualiza imediatamente sem recarregar a página e a tela de login passa a refletir a nova identidade.
+2. Edita o **Nome da Empresa** (com contador `0/80`) e escolhe entre **10 ícones predefinidos** ou **upload de logo** (PNG/JPG/WebP preservando a proporção original até `480x240 px`, sem corte, até `300 KB`), visualizando o resultado ao vivo no banner de pré-visualização.
+3. O botão **Salvar Identidade** permanece desativado com dica clara até que haja alteração válida; ao salvar (`PUT /api/configuracao-empresa`), o cabeçalho atualiza imediatamente sem recarregar a página, a tela de login reflete a nova identidade e os relatórios PDF exportados passam a exibir a logo e o nome centralizados no topo.
 4. O botão **Restaurar padrão** fica isolado à esquerda no rodapé e exige confirmação antes de chamar `DELETE /api/configuracao-empresa`.
 
 ---

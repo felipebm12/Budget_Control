@@ -151,9 +151,9 @@ Todas exigem `@login_required` + `@admin_required`.
 | `GET` | `/api/orcamentos-setor` | Autenticado | Query: `setor_id`, `ano`; retorna grade de 12 meses (orçado x gasto) |
 | `POST` | `/api/orcamentos-setor` | `orcamentos_editar` | Salva 1 mês (`setor_id`, `ano`, `mes`, `valor >= 0`) ou os 12 meses atomicamente (`aplicar_todos: true`) |
 | `GET` | `/api/orcamentos-setor/resumo` | Autenticado | Query: `ano`; comparativo anual consolidado de todos os setores |
-| `GET` | `/api/orcamentos-setor/resumo/exportar-pdf` | `relatorios_exportar` | Exporta PDF do resumo anual por setor (rate limit: 15/min) |
+| `GET` | `/api/orcamentos-setor/resumo/exportar-pdf` | `relatorios_exportar` | Exporta PDF do resumo anual por setor em memória com logo/nome centralizados no topo, KPIs e paginação (rate limit: 15/min) |
 | `GET` | `/api/orcamentos-setor/resumo/exportar-csv` | `relatorios_exportar` | Exporta CSV do resumo anual por setor (rate limit: 15/min) |
-| `GET` | `/api/exportar-pdf` | `relatorios_exportar` | Exporta PDF resumido ou detalhado. Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 despesas no modo detalhado (rate limit: 15/min) |
+| `GET` | `/api/exportar-pdf` | `relatorios_exportar` | Exporta PDF resumido ou detalhado em memória com logo/nome centralizados no topo, filtros ativos, KPIs e paginação. Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 despesas no modo detalhado (rate limit: 15/min) |
 | `GET` | `/api/exportar-csv` | `relatorios_exportar` | Exporta CSV (`utf-8-sig`, separador `;`, anti CSV-Injection). Intervalo máximo de 10 anos, timeout SQL de 15s e máximo de 10.000 despesas (rate limit: 15/min) |
 
 ---
@@ -213,7 +213,7 @@ Todas as respostas `429` retornam `Retry-After`, `X-RateLimit-Limit`, `X-RateLim
 - **CSV Formula Injection:** `_sanitizar_celula_csv` prefixa com `'` valores iniciados por `=`, `+`, `-`, `@`, `\t`, `\r`.
 - **XSS / XML Injection:** `html.escape` em e-mails HTML, escape automático Jinja2, `escapeHtml`/`escapeJsAttr` no JS e `_esc` em parágrafos ReportLab.
 - **Open Redirect:** `_url_redirecionamento_segura` bloqueia `next` com `scheme`, `netloc` ou prefixo `//`.
-- **Upload de Logo (Magic Bytes):** `_validar_imagem_logo_data_url` decodifica Base64 estrito, limita a `160 KB` reais e valida assinaturas binárias reais de PNG, JPEG e WebP.
+- **Upload de Logo (Magic Bytes):** `_validar_imagem_logo_data_url` decodifica Base64 estrito, limita a `300 KB` reais e valida assinaturas binárias reais de PNG, JPEG e WebP.
 - **Log de Segurança e Alertas:** `Logs/security.log` (`RotatingFileHandler`) registra falhas de login, lockouts, violações de reCAPTCHA, falhas/bloqueios OTP, CSRF/CORS e acessos `403`, com alerta assíncrono opcional via `SECURITY_ALERT_EMAIL` e notificações de segurança para senha e telefone alterados.
 - **Tratamento Global de Erros:** handlers `400`, `403`, `404`, `405`, `413` e `500` retornam mensagens seguras sem stack traces.
 

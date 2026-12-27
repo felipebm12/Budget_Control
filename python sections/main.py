@@ -64,7 +64,7 @@ def main() -> None:
 
     # Importações adiadas para garantir que o logging esteja ativo primeiro
     import config
-    from database import buscar_dados
+    from database import buscar_dados, obter_configuracao_empresa
     from report import criar_pdf
 
     # ── Sobrescrever config via CLI ──
@@ -98,9 +98,15 @@ def main() -> None:
 
     log.info(f"Dados obtidos: {len(dados)} mes(es) com dados orcamentarios.")
 
+    try:
+        empresa_config = obter_configuracao_empresa()
+    except Exception as e:
+        log.warning(f"Não foi possível carregar identidade da empresa para o PDF CLI: {e}")
+        empresa_config = None
+
     # ── Gerar PDF ──
     log.info("Etapa 2/2 -- Gerando PDF...")
-    criar_pdf(dados)
+    criar_pdf(dados, empresa_config=empresa_config)
 
     log.info("-" * 60)
     log.info("Processo finalizado com sucesso.")

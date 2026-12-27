@@ -619,6 +619,57 @@ buscar_rubricas = buscar_categorias
 buscar_destinos = buscar_categorias
 
 
+def buscar_nomes_filtros(
+    setor_id: int | None = None,
+    setor_destino_id: int | None = None,
+    fornecedor_id: int | None = None,
+    categoria_id: int | None = None,
+) -> list[tuple[str, str]]:
+    """
+    Resolve os nomes legíveis dos filtros ativos para exibição nos relatórios PDF.
+    Retorna lista vazia imediatamente (sem abrir conexão) quando nenhum filtro está ativo.
+    """
+    if not any((setor_id, setor_destino_id, fornecedor_id, categoria_id)):
+        return []
+
+    filtros: list[tuple[str, str]] = []
+    nomes_setor_cache: dict[int, str] = {}
+
+    with get_db_connection() as conn:
+        with conn.cursor() as cur:
+            if setor_id:
+                cur.execute("SELECT nome FROM setores WHERE id = %s LIMIT 1;", (int(setor_id),))
+                row = cur.fetchone()
+                if row and row[0]:
+                    nomes_setor_cache[int(setor_id)] = str(row[0])
+                    filtros.append(("Setor Resp.", str(row[0])))
+
+            if setor_destino_id:
+                sid_dest = int(setor_destino_id)
+                if sid_dest in nomes_setor_cache:
+                    filtros.append(("Setor Dest.", nomes_setor_cache[sid_dest]))
+                else:
+                    cur.execute("SELECT nome FROM setores WHERE id = %s LIMIT 1;", (sid_dest,))
+                    row = cur.fetchone()
+                    if row and row[0]:
+                        nomes_setor_cache[sid_dest] = str(row[0])
+                        filtros.append(("Setor Dest.", str(row[0])))
+
+            if fornecedor_id:
+                cur.execute("SELECT nome FROM fornecedores WHERE id = %s LIMIT 1;", (int(fornecedor_id),))
+                row = cur.fetchone()
+                if row and row[0]:
+                    filtros.append(("Fornecedor", str(row[0])))
+
+            if categoria_id:
+                cur.execute("SELECT nome FROM rubricas WHERE id = %s LIMIT 1;", (int(categoria_id),))
+                row = cur.fetchone()
+                if row and row[0]:
+                    filtros.append(("Categoria", str(row[0])))
+
+    return filtros
+
+
 def buscar_listas_auxiliares() -> dict:
     """
     Carrega setores, fornecedores e categorias em uma única query SQL unificada
@@ -2947,7 +2998,8 @@ ICONES_EMPRESA_PRESET_VALIDOS = {
 }
 
 _DATA_URL_IMAGEM_RE = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")
-_MAX_ICONE_IMAGEM_CHARS = 220_000  # ~160 KB em base64 (ícone 128x128)
+_MAX_ICONE_IMAGEM_BYTES = 300 * 1024  # 300 KB decodificados (logos horizontais/quadradas nítidas para PDF)
+_MAX_ICONE_IMAGEM_CHARS = 420_000  # ~300 KB em base64
 
 _schema_config_empresa_ok = False
 _schema_config_empresa_lock = threading.Lock()
@@ -3021,8 +3073,8 @@ def _validar_imagem_logo_data_url(img: str) -> str:
     except Exception:
         raise ValueError("Conteúdo Base64 da imagem inválido ou corrompido.")
 
-    if not raw_bytes or len(raw_bytes) > 160 * 1024:
-        raise ValueError("A imagem selecionada excede o limite de 160 KB permitido.")
+    if not raw_bytes or len(raw_bytes) > _MAX_ICONE_IMAGEM_BYTES:
+        raise ValueError("A imagem selecionada excede o limite de 300 KB permitido.")
 
     if mime_subtipo == "png":
         assinatura_ok = raw_bytes.startswith(b"\x89PNG\r\n\x1a\n")

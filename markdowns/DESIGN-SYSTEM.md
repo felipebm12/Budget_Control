@@ -62,13 +62,15 @@ O BudgetControl SaaS adota a linguagem visual **"Painel Operacional Corporativo"
 | `--cinza-700` | `#3d3632` | Textos de controles e labels |
 | `--cinza-800` | `#231e1b` | Texto principal, títulos e links de mês em repouso |
 
-### 2.2 Paleta de Relatórios PDF (`python sections/report.py`)
-Os PDFs gerados pelo ReportLab utilizam paleta de impressão de alto contraste dedicada:
-- **Cabeçalho da tabela (`COR_PRIMARIA`):** `#DB7E04`
-- **Linha de totalização (`COR_PRIMARIA_E` / `COR_TOTAL_BG`):** `#B5670A` / `#FEF3E2`
-- **Zebrado (`COR_ZEBRA`):** `#FFF8EE`
-- **Grade (`COR_GRADE`):** `#E2E8F0`
-- **Status no PDF:** OK `#DCFCE7` (texto `#166534`), Perto `#FEF3C7` (texto `#B45309`), Alerta `#FEE2E2` (texto `#991B1B`).
+### 2.2 Paleta e Estrutura de Relatórios PDF (`python sections/report.py`)
+Os 3 relatórios PDF gerados pelo ReportLab (**Visão Resumida**, **Relatório Detalhado** e **Resumo por Setor**) seguem a mesma paleta terracota e escala neutra quente da interface web:
+- **Identidade centralizada no topo:** faixa decorativa superior em `#D9642B` (`3 pt`), logo enviada em PNG/JPG/WebP preservando proporção (ou emblema vetorial `#D9642B` dos 10 ícones predefinidos), nome da empresa em caixa alta (`#B8501F`), título em `#231E1B`, subtítulo e divisória terracota (`1.2 pt`), além de faixa opcional de filtros ativos.
+- **Cards executivos (KPIs):** 4 indicadores acima da tabela em fundo `#FAF7F5`, borda `#E7DFD9` e barra superior semântica (`#2563A6`, `#D9642B`, `#16845B` ou cor de status).
+- **Cabeçalho da tabela (`COR_PRIMARIA`):** `#D9642B` com linha inferior `#B8501F` e repetição automática em todas as páginas (`repeatRows=1`).
+- **Linha de totalização (`COR_TOTAL_BG` / `COR_PRIMARIA_E`):** `#FDF0E8` com linha superior `#B8501F` (`1.2 pt`).
+- **Zebrado (`COR_ZEBRA`):** `#FCFAF8` | **Grade (`COR_GRADE`):** `#E7DFD9` | **Borda externa (`COR_BORDA_FORTE`):** `#D5C9C1`.
+- **Status no PDF:** OK `#E5F5ED` (texto `#0F6B49`), Perto `#FEF3C7` (texto `#B45309`), Alerta `#FDECEC` (texto `#C53030`), Sem orçamento `#574E48` / `#786D66`.
+- **Rodapé institucional:** divisória `#E7DFD9` com nome da empresa, título curto do relatório, data/hora de geração e numeração `"Página X de Y"`.
 
 ---
 
