@@ -81,6 +81,8 @@ OTP_EXPIRA_MINUTOS = max(3, min(60, int(os.getenv("OTP_EXPIRA_MINUTOS", "10"))))
 OTP_RESEND_COOLDOWN_SEGUNDOS = max(15, min(300, int(os.getenv("OTP_RESEND_COOLDOWN_SEGUNDOS", "60"))))
 OTP_MAX_TENTATIVAS = max(3, min(10, int(os.getenv("OTP_MAX_TENTATIVAS", "5"))))
 OTP_RESET_SESSION_EXPIRA_MINUTOS = max(5, min(30, int(os.getenv("OTP_RESET_SESSION_EXPIRA_MINUTOS", "10"))))
+_otp_provider_raw = (os.getenv("OTP_PROVIDER") or "auto").strip().lower()
+OTP_PROVIDER = _otp_provider_raw if _otp_provider_raw in ("auto", "supabase", "smtp") else "auto"
 
 # ── Configurações do Google reCAPTCHA v2 Checkbox ────────────────────────────
 RECAPTCHA_SITE_KEY = os.getenv("RECAPTCHA_SITE_KEY", "").strip()

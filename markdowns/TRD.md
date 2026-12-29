@@ -69,7 +69,8 @@ O módulo `config.py` aplica **validação fail-fast** na inicialização: a aus
 | `RESET_TOKEN_EXPIRA_MINUTOS` | `30` | Validade legada de token de recuperação |
 | `SUPABASE_URL` | `""` | URL do projeto Supabase (`https://<ref>.supabase.co`) para disparo/verificação OTP |
 | `SUPABASE_ANON_KEY` *(ou `SUPABASE_PUBLISHABLE_KEY`)* | `""` | Chave pública da API Supabase Auth |
-| `SUPABASE_SERVICE_ROLE_KEY` *(ou `SUPABASE_SECRET_KEY`)* | `""` | Chave privada server-side para provisionar/sincronizar usuários em `auth.users` |
+| `SUPABASE_SERVICE_ROLE_KEY` *(ou `SUPABASE_SECRET_KEY`)* | `""` | Chave privada server-side para provisionar/sincronizar usuários em `auth.users` (suporta `sb_secret_...` e JWT legado `service_role`) |
+| `OTP_PROVIDER` | `auto` | Estratégia de envio OTP: `auto` (Supabase Auth com fallback SMTP ou SMTP direto), `supabase` (somente Supabase Auth) ou `smtp` (somente SMTP próprio) |
 | `OTP_EXPIRA_MINUTOS` | `10` | Validade do código OTP de 6 dígitos (alinhar com `Email OTP Expiration = 600s` no Supabase) |
 | `OTP_RESEND_COOLDOWN_SEGUNDOS` | `60` | Intervalo mínimo entre reenvios de código OTP |
 | `OTP_MAX_TENTATIVAS` | `5` | Máximo de erros antes de invalidar o desafio OTP ativo |
@@ -164,7 +165,7 @@ Todas exigem `@login_required` + `@admin_required`.
 - **Criptografia de senha:** `bcrypt` com `gensalt(rounds=12)`; política mínima de **8 caracteres**.
 - **Anti-Timing Attack:** `_DUMMY_BCRYPT_HASH` avaliado quando o usuário não existe no login ou na recuperação de senha.
 - **Google reCAPTCHA v2 Checkbox:** exigido em `/login` e `/esqueci-senha` quando configurado, com validação server-side fail-closed em `https://www.google.com/recaptcha/api/siteverify` e verificação de `hostname`.
-- **OTP de 6 dígitos (Supabase Auth):** códigos gerados e verificados via API REST do Supabase Auth (`/auth/v1/otp` e `/auth/v1/verify`), com controle de tentativas no banco (`verificacoes_conta_otp`, máx. 5 erros por código) e cooldown de 60s para reenvio.
+- **OTP de 6 dígitos (híbrido Supabase Auth + SMTP):** conforme `OTP_PROVIDER` (`auto` por padrão), solicita e verifica códigos via API REST do Supabase Auth (`/auth/v1/otp` e `/auth/v1/verify`, com suporte a `sb_secret_...` apenas no header `apikey`) e, se indisponível ou em falha de entrega, realiza envio/fallback automático via servidor SMTP próprio (armazenando somente o HMAC-SHA256 em `verificacoes_conta_otp.otp_dev_hash`). Em todos os modos aplica controle de tentativas no banco (máx. 5 erros por código) e cooldown de 60s para reenvio.
 - **Cookies de sessão:** `HttpOnly=True`, `SameSite="Lax"`, `Secure=True` em produção, expiração de **8 horas** (`PERMANENT_SESSION_LIFETIME`).
 - **Revogação imediata:** `User.get_id()` codifica `"{id}:{session_version}"`. Alterações de senha, status, permissões e logout incrementam `session_version`, invalidando todas as sessões existentes da conta. O cache de usuário é desabilitado por padrão (`USER_CACHE_TTL=0`) para refletir a revogação entre workers Gunicorn. Se o banco falhar no logout, o navegador encerra sua sessão local e recebe `503`. As outras sessões só serão revogadas quando a escrita no banco puder ser concluída.
 - **Redefinição de senha:** consumo de token OTP, invalidação de desafios pendentes, atualização do hash e incremento de `session_version` são agrupados em transação explícita, apesar de conexões de uso geral operarem em autocommit.

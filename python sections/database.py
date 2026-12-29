@@ -2288,14 +2288,14 @@ def _hash_token_recuperacao(token_raw: str) -> str:
 
 
 def gerar_hash_otp_dev(challenge_id: str, codigo_otp: str) -> str:
-    """Gera HMAC-SHA256 de um código OTP apenas para fallback em modo desenvolvimento (FLASK_DEBUG=1)."""
+    """Gera HMAC-SHA256 de um código OTP de 6 dígitos gerado pelo backend (envio SMTP e fallback de console em FLASK_DEBUG=1)."""
     chave = (config.SECRET_KEY or "dev-secret").encode("utf-8")
     msg = f"{challenge_id}:{codigo_otp}".encode("utf-8")
     return hmac.new(chave, msg, hashlib.sha256).hexdigest()
 
 
 def verificar_hash_otp_dev(challenge_id: str, codigo_otp: str, hash_salvo: str) -> bool:
-    """Compara em tempo constante o código OTP no fallback de desenvolvimento."""
+    """Compara em tempo constante o hash HMAC-SHA256 de um código OTP gerado pelo backend (SMTP ou fallback dev)."""
     if not hash_salvo:
         return False
     esperado = gerar_hash_otp_dev(challenge_id, codigo_otp)

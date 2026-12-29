@@ -850,7 +850,9 @@ class SecurityVerificationSuite(unittest.TestCase):
             mock_notif.assert_called_once()
 
         # Anti-enumeração: conta inexistente segue o mesmo redirect sem revelar inexistência
-        with patch.object(database, "buscar_usuario_ativo_por_identificador", return_value=None), \
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "anon_key"), \
+             patch.object(database, "buscar_usuario_ativo_por_identificador", return_value=None), \
              patch.object(database, "verificar_senha_dummy") as mock_dummy:
             r_inex = self.client.post(
                 "/esqueci-senha",
@@ -1300,6 +1302,226 @@ class SecurityVerificationSuite(unittest.TestCase):
         h = database._hash_senha("SenhaValida@123")
         self.assertTrue(h.startswith("$2b$12$"))
         self.assertTrue(database.verificar_senha("SenhaValida@123", h))
+
+    def test_27_supabase_auth_headers_and_otp_retry(self):
+        class _FakeHTTPResp:
+            def __init__(self, status: int, payload: bytes):
+                self.status = status
+                self._payload = payload
+
+            def read(self):
+                return self._payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        # 1. sb_secret_... envia somente header apikey (sem Authorization: Bearer)
+        captured_headers = []
+
+        def fake_urlopen_secret(req, **_kwargs):
+            captured_headers.append(dict(req.header_items()))
+            return _FakeHTTPResp(200, b'{"id": "uuid-1"}')
+
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_abc123"), \
+             patch.object(app_module.urllib.request, "urlopen", side_effect=fake_urlopen_secret):
+            status, _ = app_module._supabase_http_request("POST", "/auth/v1/admin/users", {"email": "a@b.com"}, usar_service_role=True)
+        self.assertEqual(status, 200)
+        hdrs_lower = {k.lower(): v for k, v in captured_headers[-1].items()}
+        self.assertEqual(hdrs_lower.get("apikey"), "sb_secret_abc123")
+        self.assertNotIn("authorization", hdrs_lower)
+
+        # 2. JWT legado (eyJ...) envia apikey e Authorization: Bearer
+        legacy_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig"
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", legacy_jwt), \
+             patch.object(app_module.urllib.request, "urlopen", side_effect=fake_urlopen_secret):
+            status, _ = app_module._supabase_http_request("POST", "/auth/v1/admin/users", {"email": "a@b.com"}, usar_service_role=True)
+        self.assertEqual(status, 200)
+        hdrs_lower = {k.lower(): v for k, v in captured_headers[-1].items()}
+        self.assertEqual(hdrs_lower.get("apikey"), legacy_jwt)
+        self.assertEqual(hdrs_lower.get("authorization"), f"Bearer {legacy_jwt}")
+
+        # 3. Falha no /auth/v1/admin/users (401/403) faz /auth/v1/otp usar create_user=True
+        chamadas_http = []
+
+        def fake_admin_fail(_metodo, caminho, payload=None, usar_service_role=False):
+            chamadas_http.append((caminho, payload, usar_service_role))
+            if caminho == "/auth/v1/admin/users":
+                return 403, {"error_code": "bad_jwt", "message": "unrecognized JWT kid"}
+            return 200, {}
+
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "sb_publishable_123"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_123"), \
+             patch.object(app_module, "_supabase_http_request", side_effect=fake_admin_fail):
+            self.assertTrue(app_module._supabase_enviar_otp_email("u@empresa.local"))
+        self.assertEqual(chamadas_http[1][0], "/auth/v1/otp")
+        self.assertTrue(chamadas_http[1][1]["create_user"])
+
+        # 4. Se admin retornar garantido mas /otp retornar 422 otp_disabled, faz retry com create_user=True
+        chamadas_retry = []
+
+        def fake_otp_disabled(_metodo, caminho, payload=None, usar_service_role=False):
+            chamadas_retry.append((caminho, payload))
+            if caminho == "/auth/v1/admin/users":
+                return 422, {"error_code": "email_exists", "msg": "A user with this email address has already been registered"}
+            if caminho == "/auth/v1/otp" and payload.get("create_user") is False:
+                return 422, {"error_code": "otp_disabled", "msg": "Signups not allowed for otp"}
+            return 200, {}
+
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "sb_publishable_123"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_123"), \
+             patch.object(app_module, "_supabase_http_request", side_effect=fake_otp_disabled):
+            self.assertTrue(app_module._supabase_enviar_otp_email("u@empresa.local"))
+        self.assertEqual([c[1].get("create_user") for c in chamadas_retry if c[0] == "/auth/v1/otp"], [False, True])
+
+        # 5. _supabase_verificar_otp_email tenta type='signup' mesmo com SERVICE_ROLE_KEY configurada
+        tipos_verificados = []
+
+        def fake_verify(_metodo, _caminho, payload=None, usar_service_role=False):
+            tipos_verificados.append(payload.get("type"))
+            if payload.get("type") == "email":
+                return 403, {"error_code": "otp_expired", "msg": "Token has expired or is invalid"}
+            return 200, {"user": {"id": "uuid-signup-1"}}
+
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "sb_publishable_123"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_123"), \
+             patch.object(app_module, "_supabase_http_request", side_effect=fake_verify):
+            ok, auth_id = app_module._supabase_verificar_otp_email("u@empresa.local", "123456")
+        self.assertTrue(ok)
+        self.assertEqual(auth_id, "uuid-signup-1")
+        self.assertEqual(tipos_verificados, ["email", "signup"])
+
+    def test_28_otp_smtp_direct_and_supabase_fallback(self):
+        import re as _re
+
+        csrf = self._obter_csrf()
+        fake_user = {
+            "id": 1,
+            "username": "admin",
+            "nome_completo": "Administrador",
+            "email": "admin@empresa.local",
+            "telefone": "",
+            "email_confirmado": True,
+            "supabase_auth_id": "",
+        }
+
+        # 1. Fallback automático Supabase -> SMTP no modo OTP_PROVIDER='auto'
+        capturado = {"codigo": None, "desafio": None}
+
+        def fake_send_smtp(_dest, _assunto, corpo_texto, _corpo_html):
+            m = _re.search(r"\b(\d{6})\b", corpo_texto)
+            self.assertIsNotNone(m)
+            capturado["codigo"] = m.group(1)
+            return True
+
+        def fake_criar_desafio(**kwargs):
+            cid = "smtp_" + "s" * 32
+            h = database.gerar_hash_otp_dev(cid, kwargs["otp_dev_codigo"]) if kwargs.get("otp_dev_codigo") else None
+            capturado["desafio"] = {
+                "id": 55,
+                "challenge_id": cid,
+                "usuario_id": kwargs["usuario_id"],
+                "tipo": kwargs["tipo"],
+                "email_destino": kwargs["email_destino"],
+                "otp_dev_hash": h,
+                "tentativas": 0,
+                "max_tentativas": kwargs["max_tentativas"],
+                "username": "admin",
+                "nome_completo": "Administrador",
+                "supabase_auth_id": "",
+            }
+            return capturado["desafio"]
+
+        with patch.object(config, "OTP_PROVIDER", "auto"), \
+             patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_ANON_KEY", "sb_publishable_123"), \
+             patch.object(config, "SMTP_HOST", "smtp.empresa.local"), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "buscar_usuario_ativo_por_identificador", return_value=fake_user), \
+             patch.object(app_module, "_supabase_enviar_otp_email", return_value=False) as mock_sb_send, \
+             patch.object(app_module, "_enviar_email_smtp_html", side_effect=fake_send_smtp) as mock_smtp, \
+             patch.object(database, "criar_desafio_otp", side_effect=fake_criar_desafio):
+            r_step1 = self.client.post(
+                "/esqueci-senha",
+                data={"identificador": "admin@empresa.local", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_step1.status_code, 302)
+            self.assertIn("/esqueci-senha/verificar", r_step1.headers["Location"])
+            mock_sb_send.assert_called_once()
+            mock_smtp.assert_called_once()
+            self.assertIsNotNone(capturado["desafio"]["otp_dev_hash"])
+
+        codigo_errado = "000000" if capturado["codigo"] != "000000" else "999999"
+        with patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "obter_desafio_otp_ativo", return_value=capturado["desafio"]), \
+             patch.object(app_module, "_supabase_verificar_otp_email") as mock_sb_ver, \
+             patch.object(database, "registrar_falha_otp", return_value={"tentativas": 1, "restantes": 4, "bloqueado": False}):
+            r_err = self.client.post(
+                "/esqueci-senha/verificar",
+                data={"codigo_otp": codigo_errado, "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_err.status_code, 400)
+            mock_sb_ver.assert_not_called()
+
+        with patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "obter_desafio_otp_ativo", return_value=capturado["desafio"]), \
+             patch.object(app_module, "_supabase_verificar_otp_email") as mock_sb_ver, \
+             patch.object(database, "marcar_desafio_otp_verificado", return_value="reset_" + "r" * 32):
+            r_ok = self.client.post(
+                "/esqueci-senha/verificar",
+                data={"codigo_otp": capturado["codigo"], "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_ok.status_code, 302)
+            self.assertIn("/esqueci-senha/nova-senha", r_ok.headers["Location"])
+            mock_sb_ver.assert_not_called()
+
+        # 2. Modo SMTP direto (sem Supabase) em /esqueci-senha e /api/usuarios/<id>/enviar-otp-reset (sem aviso Modo Dev)
+        app_module._rate_limit_buckets.clear()
+        csrf_admin = self._autenticar(self.admin_row, "AdminForte#2026")
+        with patch.object(config, "OTP_PROVIDER", "smtp"), \
+             patch.object(config, "SUPABASE_URL", ""), \
+             patch.object(config, "SUPABASE_ANON_KEY", ""), \
+             patch.object(config, "SMTP_HOST", "smtp.empresa.local"), \
+             patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row), \
+             patch.object(app_module, "_enviar_email_smtp_html", return_value=True) as mock_smtp_admin, \
+             patch.object(database, "criar_desafio_otp", side_effect=fake_criar_desafio):
+            r_adm = self.client.post(
+                "/api/usuarios/1/enviar-otp-reset",
+                headers={"X-CSRF-Token": csrf_admin},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_adm.status_code, 200)
+            msg = r_adm.get_json()["mensagem"]
+            self.assertNotIn("Modo Dev", msg)
+            mock_smtp_admin.assert_called_once()
+
+    def test_29_forgot_password_returns_503_when_no_otp_provider_configured(self):
+        csrf = self._obter_csrf()
+        with patch.object(config, "FLASK_DEBUG", False), \
+             patch.object(config, "OTP_PROVIDER", "auto"), \
+             patch.object(config, "SUPABASE_URL", ""), \
+             patch.object(config, "SUPABASE_ANON_KEY", ""), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", ""), \
+             patch.object(config, "SMTP_HOST", ""), \
+             patch.object(database, "obter_configuracao_empresa", return_value=dict(database.EMPRESA_CONFIG_PADRAO)), \
+             patch.object(database, "buscar_usuario_ativo_por_identificador") as mock_lookup:
+            resp = self.client.post(
+                "/esqueci-senha",
+                data={"identificador": "qualquer@empresa.local", "_csrf_token": csrf},
+                base_url=self.https_url,
+            )
+        self.assertEqual(resp.status_code, 503)
+        mock_lookup.assert_not_called()
 
 
 if __name__ == "__main__":

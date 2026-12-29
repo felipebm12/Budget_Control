@@ -845,6 +845,10 @@ def _enviar_email_smtp_html(
     """Envia um e-mail multipart texto/HTML via SMTP configurado no .env."""
     if not destinatario_email or not config.SMTP_HOST:
         return False
+    if config.SMTP_PORT == 465 and not config.SMTP_USE_SSL:
+        log.warning(
+            "SMTP_PORT=465 configurado sem SMTP_USE_SSL=1; conexões na porta 465 normalmente exigem SMTP_USE_SSL=1 e SMTP_USE_TLS=0."
+        )
     msg = EmailMessage()
     msg["Subject"] = assunto
     msg["From"] = config.SMTP_FROM
@@ -964,6 +968,81 @@ def _enviar_notificacao_telefone_alterado_async(
     _obter_mail_executor().submit(_enviar_email_smtp_html, email, assunto, corpo_texto, corpo_html)
 
 
+def _enviar_email_otp_smtp(
+    destinatario_email: str,
+    codigo_otp: str,
+    tipo: str,
+    expira_minutos: int,
+) -> bool:
+    """Envia código OTP de 6 dígitos via SMTP configurado no .env (padrão visual #FF7500)."""
+    textos_por_tipo = {
+        "reset_senha": (
+            "Código de Verificação — Recuperação de Senha",
+            "Recuperação de Senha",
+            "Recebemos uma solicitação para redefinir a senha da sua conta.",
+        ),
+        "confirmar_cadastro": (
+            "Código de Verificação — Confirmação de E-mail",
+            "Confirmar E-mail de Acesso",
+            "Use o código abaixo para confirmar seu e-mail e concluir seu primeiro acesso.",
+        ),
+        "troca_email": (
+            "Código de Verificação — Alteração de E-mail",
+            "Confirmar Novo E-mail",
+            "Use o código abaixo para confirmar a alteração do endereço de e-mail da sua conta.",
+        ),
+    }
+    assunto, titulo, descricao = textos_por_tipo.get(tipo, textos_por_tipo["reset_senha"])
+    codigo_esc = html.escape(codigo_otp)
+    titulo_esc = html.escape(titulo)
+    descricao_esc = html.escape(descricao)
+    expira_int = max(1, int(expira_minutos or 10))
+
+    corpo_texto = (
+        f"Olá!\n\n"
+        f"{descricao}\n\n"
+        f"Seu código de verificação de 6 dígitos é:\n\n"
+        f"    {codigo_otp}\n\n"
+        f"Este código é de uso único e expira em {expira_int} minutos.\n"
+        f"Por segurança, nunca compartilhe este código com terceiros.\n\n"
+        f"Se você não solicitou este código, ignore este e-mail com segurança.\n"
+    )
+    corpo_html = f"""\
+<!doctype html>
+<html lang="pt-BR">
+  <body style="margin:0;padding:24px;background:#f5f2ee;font-family:Arial,Helvetica,sans-serif;color:#1f1b18;">
+    <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e6dfd7;border-radius:12px;overflow:hidden;">
+      <div style="padding:18px 24px;background:#FF7500;color:#ffffff;">
+        <div style="font-size:12px;opacity:0.9;letter-spacing:0.4px;text-transform:uppercase;">FAS Assist • Controle de Despesas</div>
+        <div style="font-size:18px;font-weight:700;margin-top:4px;">{titulo_esc}</div>
+      </div>
+      <div style="padding:24px;font-size:14px;line-height:1.6;">
+        <p style="margin-top:0;">Olá,</p>
+        <p>{descricao_esc}</p>
+        <div style="margin:24px 0;padding:20px;background:#faf8f5;border:1px dashed #d97757;border-radius:10px;text-align:center;">
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.8px;color:#7a7069;margin-bottom:8px;">Código de verificação</div>
+          <div style="font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:700;letter-spacing:6px;color:#1f1b18;">{codigo_esc}</div>
+        </div>
+        <p style="font-size:13px;color:#5c534c;">
+          Este código é de <strong>uso único</strong> e expira em <strong>{expira_int} minutos</strong>.
+        </p>
+        <p style="font-size:13px;color:#5c534c;">
+          Se você não solicitou este código, ignore este e-mail com segurança. Por proteção, nunca compartilhe sua senha ou códigos de acesso.
+        </p>
+      </div>
+      <div style="padding:12px 24px;background:#faf8f5;border-top:1px solid #ece5dd;font-size:12px;color:#7a7069;">
+        Controle Corporativo de Despesas • FAS Assist
+      </div>
+    </div>
+  </body>
+</html>
+"""
+    enviado = _enviar_email_smtp_html(destinatario_email, assunto, corpo_texto, corpo_html)
+    if enviado:
+        log.info(f"Código OTP ({tipo}) enviado via SMTP para '{_mascarar_email(destinatario_email)}'.")
+    return enviado
+
+
 # ── Google reCAPTCHA v2 Checkbox (Validação Server-Side Fail-Closed) ─────────
 
 def _validar_recaptcha_v2(token: str, ip_cliente: str) -> tuple[bool, str]:
@@ -1022,14 +1101,60 @@ def _validar_recaptcha_v2(token: str, ip_cliente: str) -> tuple[bool, str]:
     return True, ""
 
 
-# ── Cliente Supabase Auth REST API (OTP de 6 dígitos — stdlib urllib) ────────
+# ── Cliente Supabase Auth REST API + Envio SMTP Híbrido (OTP de 6 dígitos) ──
 
 _OTP_CODE_RE = re.compile(r"^\d{6}$")
+
+
+def _smtp_configurado() -> bool:
+    """Retorna True se SMTP_HOST estiver configurado para envio de e-mails."""
+    return bool(config.SMTP_HOST)
 
 
 def _supabase_auth_configurado() -> bool:
     """Retorna True se SUPABASE_URL e ao menos uma API key do Supabase estiverem configuradas."""
     return bool(config.SUPABASE_URL and (config.SUPABASE_ANON_KEY or config.SUPABASE_SERVICE_ROLE_KEY))
+
+
+def _otp_provider_efetivo() -> str:
+    """Retorna a estratégia OTP ativa normalizada ('auto', 'supabase' ou 'smtp')."""
+    provedor = (getattr(config, "OTP_PROVIDER", "auto") or "auto").strip().lower()
+    return provedor if provedor in ("auto", "supabase", "smtp") else "auto"
+
+
+def _otp_envio_disponivel() -> bool:
+    """Indica se há ao menos um canal operacional para envio de códigos OTP no ambiente atual."""
+    provedor = _otp_provider_efetivo()
+    if provedor == "supabase":
+        return _supabase_auth_configurado() or config.FLASK_DEBUG
+    if provedor == "smtp":
+        return _smtp_configurado() or config.FLASK_DEBUG
+    return _supabase_auth_configurado() or _smtp_configurado() or config.FLASK_DEBUG
+
+
+def _eh_jwt_legado(chave: str) -> bool:
+    """Retorna True apenas para chaves JWT legadas (3 segmentos separados por '.'), excluindo sb_secret_/sb_publishable_."""
+    chave_limpa = (chave or "").strip()
+    if not chave_limpa or chave_limpa.startswith(("sb_secret_", "sb_publishable_")):
+        return False
+    return chave_limpa.count(".") == 2
+
+
+def _extrair_erro_supabase(dados) -> str:
+    """Extrai código e mensagem de erro retornados pelo GoTrue / Supabase Auth para diagnóstico seguro em logs."""
+    if not isinstance(dados, dict):
+        return str(dados)[:200]
+    code = str(dados.get("error_code") or dados.get("code") or "").strip()
+    msg = str(
+        dados.get("msg")
+        or dados.get("message")
+        or dados.get("error_description")
+        or dados.get("error")
+        or ""
+    ).strip()
+    if code and msg:
+        return f"{code}: {msg}"[:220]
+    return (code or msg or "sem detalhes")[:220]
 
 
 def _supabase_http_request(
@@ -1049,7 +1174,8 @@ def _supabase_http_request(
         "Content-Type": "application/json",
         "apikey": api_key,
     }
-    if usar_service_role and api_key:
+    # Chaves opacas sb_secret_... / sb_publishable_... não são JWTs e não devem ir em Authorization: Bearer.
+    if usar_service_role and api_key and _eh_jwt_legado(api_key):
         headers["Authorization"] = f"Bearer {api_key}"
 
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -1071,37 +1197,75 @@ def _supabase_http_request(
         return 0, {"error": str(e)}
 
 
-def _supabase_garantir_usuario_auth(email: str, telefone: str = "") -> str | None:
+def _supabase_garantir_usuario_auth_detalhado(email: str, telefone: str = "") -> tuple[bool, str | None]:
     """
-    Garante de forma idempotente que o e-mail exista confirmado em auth.users do Supabase
-    (quando SUPABASE_SERVICE_ROLE_KEY estiver configurada), padronizando o template OTP e type='email'.
+    Garante de forma idempotente que o e-mail exista confirmado em auth.users do Supabase.
+    Retorna (garantido, auth_id). Trata 422 de usuário já existente como garantido=True.
     """
     if not config.SUPABASE_URL or not config.SUPABASE_SERVICE_ROLE_KEY:
-        return None
+        return False, None
     payload = {"email": email, "email_confirm": True}
     if telefone:
         payload["phone"] = telefone
         payload["phone_confirm"] = True
     status, dados = _supabase_http_request("POST", "/auth/v1/admin/users", payload, usar_service_role=True)
     if 200 <= status < 300 and isinstance(dados, dict):
-        return (dados.get("id") or "").strip() or None
-    return None
+        return True, (dados.get("id") or "").strip() or None
+    erro_txt = _extrair_erro_supabase(dados)
+    erro_low = erro_txt.lower()
+    if status == 422 and any(
+        termo in erro_low
+        for termo in ("email_exists", "already been registered", "already registered", "already exists")
+    ):
+        return True, None
+    log.warning(f"Supabase Auth falhou ao garantir usuário em auth.users (status={status}): {erro_txt}")
+    return False, None
+
+
+def _supabase_garantir_usuario_auth(email: str, telefone: str = "") -> str | None:
+    """Wrapper retrocompatível que retorna apenas o UUID criado em auth.users (ou None)."""
+    return _supabase_garantir_usuario_auth_detalhado(email, telefone)[1]
 
 
 def _supabase_enviar_otp_email(email: str) -> bool:
     """Dispara código OTP de 6 dígitos por e-mail usando Supabase Auth (/auth/v1/otp)."""
     if not _supabase_auth_configurado():
         return False
-    _supabase_garantir_usuario_auth(email)
+    usuario_garantido, _ = _supabase_garantir_usuario_auth_detalhado(email)
+    create_user = not usuario_garantido
     payload = {
         "email": email,
-        "create_user": not bool(config.SUPABASE_SERVICE_ROLE_KEY),
+        "create_user": create_user,
     }
     status, dados = _supabase_http_request("POST", "/auth/v1/otp", payload, usar_service_role=False)
     if 200 <= status < 300:
         return True
-    err_msg = (dados.get("msg") or dados.get("error_description") or dados.get("error") or "") if isinstance(dados, dict) else ""
-    log.error(f"Supabase Auth falhou ao enviar OTP (status={status}): {str(err_msg)[:160]}")
+
+    erro_txt = _extrair_erro_supabase(dados)
+    erro_low = erro_txt.lower()
+    if not create_user and status in (400, 422) and any(
+        termo in erro_low for termo in ("otp_disabled", "signups not allowed", "user not found")
+    ):
+        log.warning(
+            f"Supabase Auth /otp rejeitou create_user=False ({erro_txt}); tentando novamente com create_user=True."
+        )
+        status, dados = _supabase_http_request(
+            "POST",
+            "/auth/v1/otp",
+            {"email": email, "create_user": True},
+            usar_service_role=False,
+        )
+        if 200 <= status < 300:
+            return True
+        erro_txt = _extrair_erro_supabase(dados)
+        erro_low = erro_txt.lower()
+
+    dica = ""
+    if "email_address_not_authorized" in erro_low:
+        dica = " [Dica: configure Custom SMTP no painel do Supabase Auth para enviar fora da equipe.]"
+    elif "over_email_send_rate_limit" in erro_low or status == 429:
+        dica = " [Dica: limite de e-mails do Supabase atingido; configure Custom SMTP e ajuste Rate Limits.]"
+    log.error(f"Supabase Auth falhou ao enviar OTP (status={status}): {erro_txt}{dica}")
     return False
 
 
@@ -1109,10 +1273,7 @@ def _supabase_verificar_otp_email(email: str, codigo: str) -> tuple[bool, str]:
     """Verifica um código OTP de 6 dígitos junto ao Supabase Auth (/auth/v1/verify)."""
     if not _supabase_auth_configurado():
         return False, ""
-    tipos_tentar = ["email"]
-    if not config.SUPABASE_SERVICE_ROLE_KEY:
-        tipos_tentar.append("signup")
-    for tipo_verify in tipos_tentar:
+    for tipo_verify in ("email", "signup"):
         status, dados = _supabase_http_request(
             "POST",
             "/auth/v1/verify",
@@ -1123,6 +1284,11 @@ def _supabase_verificar_otp_email(email: str, codigo: str) -> tuple[bool, str]:
             user_obj = dados.get("user") if isinstance(dados.get("user"), dict) else {}
             auth_id = (user_obj.get("id") or "").strip()
             return True, auth_id
+        log.warning(
+            f"Supabase Auth falhou ao verificar OTP (type={tipo_verify}, status={status}): {_extrair_erro_supabase(dados)}"
+        )
+        if status == 0 or status == 429 or status >= 500:
+            break
     return False, ""
 
 
@@ -1173,24 +1339,52 @@ def _disparar_otp_para_desafio(
     ip_cliente: str,
 ) -> dict | None:
     """
-    Orquestra o disparo do OTP (via Supabase Auth em produção; fallback console apenas em FLASK_DEBUG=1)
+    Orquestra o disparo do OTP (estratégia OTP_PROVIDER: auto | supabase | smtp;
+    fallback console apenas em FLASK_DEBUG=1 sem nenhum provedor configurado)
     e registra o desafio na tabela verificacoes_conta_otp.
     """
-    if _supabase_auth_configurado():
-        enviado = _supabase_enviar_otp_email(email_destino)
-        if not enviado:
-            return None
-        return database.criar_desafio_otp(
-            usuario_id=usuario_id,
-            tipo=tipo,
-            email_destino=email_destino,
-            ip_solicitante=ip_cliente,
-            minutos_validade=config.OTP_EXPIRA_MINUTOS,
-            max_tentativas=config.OTP_MAX_TENTATIVAS,
-            otp_dev_codigo=None,
-        )
+    provedor = _otp_provider_efetivo()
 
-    if config.FLASK_DEBUG:
+    if provedor in ("auto", "supabase") and _supabase_auth_configurado():
+        if _supabase_enviar_otp_email(email_destino):
+            desafio = database.criar_desafio_otp(
+                usuario_id=usuario_id,
+                tipo=tipo,
+                email_destino=email_destino,
+                ip_solicitante=ip_cliente,
+                minutos_validade=config.OTP_EXPIRA_MINUTOS,
+                max_tentativas=config.OTP_MAX_TENTATIVAS,
+                otp_dev_codigo=None,
+            )
+            desafio["canal"] = "supabase"
+            return desafio
+        if provedor == "supabase":
+            return None
+        if _smtp_configurado():
+            log.warning(
+                f"Envio OTP ({tipo}) via Supabase Auth falhou; acionando fallback automático via SMTP."
+            )
+
+    if provedor in ("auto", "smtp") and _smtp_configurado():
+        codigo_smtp = f"{secrets.randbelow(1_000_000):06d}"
+        if _enviar_email_otp_smtp(email_destino, codigo_smtp, tipo, config.OTP_EXPIRA_MINUTOS):
+            desafio = database.criar_desafio_otp(
+                usuario_id=usuario_id,
+                tipo=tipo,
+                email_destino=email_destino,
+                ip_solicitante=ip_cliente,
+                minutos_validade=config.OTP_EXPIRA_MINUTOS,
+                max_tentativas=config.OTP_MAX_TENTATIVAS,
+                otp_dev_codigo=codigo_smtp,
+            )
+            desafio["canal"] = "smtp"
+            return desafio
+        log.error(
+            f"Falha ao enviar código OTP ({tipo}) via SMTP para '{_mascarar_email(email_destino)}'."
+        )
+        return None
+
+    if config.FLASK_DEBUG and not _supabase_auth_configurado() and not _smtp_configurado():
         codigo_dev = f"{secrets.randbelow(1_000_000):06d}"
         desafio = database.criar_desafio_otp(
             usuario_id=usuario_id,
@@ -1201,16 +1395,18 @@ def _disparar_otp_para_desafio(
             max_tentativas=config.OTP_MAX_TENTATIVAS,
             otp_dev_codigo=codigo_dev,
         )
+        desafio["canal"] = "dev_console"
         log.warning(
             "========================================================================\n"
-            f"[MODO DEV / SUPABASE_URL NÃO CONFIGURADO] Código OTP ({tipo}) para '{email_destino}': {codigo_dev}\n"
-            "  Configure SUPABASE_URL, SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY no .env.\n"
+            f"[MODO DEV / SUPABASE E SMTP NÃO CONFIGURADOS] Código OTP ({tipo}) para '{email_destino}': {codigo_dev}\n"
+            "  Configure SUPABASE_URL + chaves Supabase e/ou SMTP_HOST no .env.\n"
             "========================================================================"
         )
         return desafio
 
     log.error(
-        f"SUPABASE_URL não configurado em produção: impossível enviar código OTP ({tipo})."
+        f"Nenhum provedor operacional para envio de OTP ({tipo}): "
+        f"OTP_PROVIDER={provedor}, supabase_configurado={_supabase_auth_configurado()}, smtp_configurado={_smtp_configurado()}."
     )
     return None
 
@@ -1221,7 +1417,7 @@ def _validar_otp_desafio(
     codigo: str,
 ) -> tuple[bool, dict | None, str, str]:
     """
-    Valida o código OTP de 6 dígitos contra o desafio ativo (Supabase Auth ou dev fallback).
+    Valida o código OTP de 6 dígitos contra o desafio ativo (HMAC-SHA256 local para SMTP/dev ou Supabase Auth).
     Retorna (valido, desafio_dict, auth_user_id, mensagem_erro).
     """
     codigo_limpo = re.sub(r"\s+", "", (codigo or ""))
@@ -1237,7 +1433,7 @@ def _validar_otp_desafio(
 
     valido = False
     auth_id = ""
-    if desafio.get("otp_dev_hash") and config.FLASK_DEBUG and not _supabase_auth_configurado():
+    if desafio.get("otp_dev_hash"):
         valido = database.verificar_hash_otp_dev(challenge_id, codigo_limpo, desafio["otp_dev_hash"])
     else:
         valido, auth_id = _supabase_verificar_otp_email(desafio["email_destino"], codigo_limpo)
@@ -1624,6 +1820,21 @@ def esqueci_senha():
             expira_minutos=config.OTP_EXPIRA_MINUTOS,
         ), 400
 
+    if not _otp_envio_disponivel():
+        provedor = _otp_provider_efetivo()
+        log.error(
+            f"Recuperação de senha indisponível: nenhum provedor OTP operacional "
+            f"(OTP_PROVIDER={provedor}, supabase={_supabase_auth_configurado()}, smtp={_smtp_configurado()})."
+        )
+        _registrar_evento_seguranca("otp_provider_unconfigured", f"provider={provedor}", nivel="error")
+        return render_template(
+            "redefinir_senha.html",
+            modo="solicitar",
+            erro="Serviço de envio de código de verificação temporariamente indisponível. Contate o administrador.",
+            sucesso=None,
+            expira_minutos=config.OTP_EXPIRA_MINUTOS,
+        ), 503
+
     _limpar_sessao_otp_reset()
     challenge_id_sessao = f"simulado:{secrets.token_urlsafe(16)}"
     email_mascarado = _mascarar_email(identificador) if "@" in identificador else "seu e-mail cadastrado"
@@ -1640,7 +1851,28 @@ def esqueci_senha():
             if desafio:
                 challenge_id_sessao = desafio["challenge_id"]
                 email_mascarado = _mascarar_email(usuario["email"])
-                _registrar_evento_seguranca("otp_reset_sent", f"user=\"{usuario['username'][:60]}\"", nivel="info")
+                _registrar_evento_seguranca(
+                    "otp_reset_sent",
+                    f"user=\"{usuario['username'][:60]}\" canal={desafio.get('canal', 'desconhecido')}",
+                    nivel="info",
+                )
+            else:
+                log.error(f"Falha ao entregar código OTP de recuperação para o usuário '{usuario['username']}'.")
+                _registrar_evento_seguranca(
+                    "otp_reset_delivery_failed",
+                    f"user=\"{usuario['username'][:60]}\"",
+                    nivel="error",
+                )
+        elif usuario:
+            log.warning(
+                f"Solicitação de recuperação de senha para '{usuario['username']}' ignorada: usuário sem e-mail cadastrado."
+            )
+            _registrar_evento_seguranca(
+                "otp_reset_missing_email",
+                f"user=\"{usuario['username'][:60]}\"",
+                nivel="warning",
+            )
+            database.verificar_senha_dummy(identificador)
         else:
             # Mitiga enumeração de conta por tempo de resposta
             database.verificar_senha_dummy(identificador)
@@ -1795,6 +2027,23 @@ def esqueci_senha_reenviar():
         )
         return _aplicar_headers_rate_limit(resp, rl_bloq)
 
+    if not _otp_envio_disponivel():
+        provedor = _otp_provider_efetivo()
+        log.error(
+            f"Reenvio de OTP indisponível: nenhum provedor OTP operacional "
+            f"(OTP_PROVIDER={provedor}, supabase={_supabase_auth_configurado()}, smtp={_smtp_configurado()})."
+        )
+        _registrar_evento_seguranca("otp_provider_unconfigured", f"provider={provedor}", nivel="error")
+        return render_template(
+            "redefinir_senha.html",
+            modo="verificar",
+            email_mascarado=email_mask,
+            cooldown_restante=0,
+            expira_minutos=config.OTP_EXPIRA_MINUTOS,
+            erro="Serviço de envio de código de verificação temporariamente indisponível. Contate o administrador.",
+            sucesso=None,
+        ), 503
+
     try:
         usuario = database.buscar_usuario_ativo_por_identificador(identificador)
         if usuario and usuario.get("email"):
@@ -1807,6 +2056,28 @@ def esqueci_senha_reenviar():
             if desafio:
                 session["_otp_reset_challenge_id"] = desafio["challenge_id"]
                 session["_otp_reset_email_mask"] = _mascarar_email(usuario["email"])
+                _registrar_evento_seguranca(
+                    "otp_reset_resent",
+                    f"user=\"{usuario['username'][:60]}\" canal={desafio.get('canal', 'desconhecido')}",
+                    nivel="info",
+                )
+            else:
+                log.error(f"Falha ao reenviar código OTP de recuperação para o usuário '{usuario['username']}'.")
+                _registrar_evento_seguranca(
+                    "otp_reset_resend_delivery_failed",
+                    f"user=\"{usuario['username'][:60]}\"",
+                    nivel="error",
+                )
+        elif usuario:
+            log.warning(
+                f"Reenvio de recuperação de senha para '{usuario['username']}' ignorado: usuário sem e-mail cadastrado."
+            )
+            _registrar_evento_seguranca(
+                "otp_reset_missing_email",
+                f"user=\"{usuario['username'][:60]}\"",
+                nivel="warning",
+            )
+            database.verificar_senha_dummy(identificador)
         else:
             database.verificar_senha_dummy(identificador)
     except Exception as e:
@@ -2457,9 +2728,9 @@ def api_enviar_link_reset_usuario(user_id: int):
             ip_cliente=_obter_ip_cliente(),
         )
         if not desafio:
-            return jsonify({"erro": "Falha ao enviar código OTP via Supabase Auth. Verifique SUPABASE_URL e as chaves no .env."}), 500
+            return jsonify({"erro": "Falha ao enviar código OTP por e-mail. Verifique a configuração do Supabase Auth ou SMTP no .env."}), 500
 
-        aviso_dev = "" if _supabase_auth_configurado() else " (Modo Dev: código registrado no console do servidor)"
+        aviso_dev = " (Modo Dev: código registrado no console do servidor)" if desafio.get("canal") == "dev_console" else ""
         return jsonify({
             "sucesso": True,
             "mensagem": f"Código OTP de 6 dígitos enviado para {usuario['email']}{aviso_dev}! Oriente o usuário a usar 'Esqueceu a senha?' na tela de login.",
@@ -3640,6 +3911,44 @@ def _erro_413(_e):
 def _erro_500(e):
     log.exception(f"Erro interno não tratado em {request.method} {request.path}: {e}")
     return _resposta_erro_segura(500, "Erro interno do servidor. Tente novamente em instantes.")
+
+
+def _logar_configuracao_otp_inicial() -> None:
+    """Registra no startup um resumo seguro (sem segredos) dos canais OTP detectados."""
+    provedor = _otp_provider_efetivo()
+    sb_ok = _supabase_auth_configurado()
+    smtp_ok = _smtp_configurado()
+    svc_key = config.SUPABASE_SERVICE_ROLE_KEY
+    if not svc_key:
+        tipo_svc = "ausente"
+    elif svc_key.startswith("sb_secret_"):
+        tipo_svc = "sb_secret"
+    elif _eh_jwt_legado(svc_key):
+        tipo_svc = "jwt_legado"
+    else:
+        tipo_svc = "configurada"
+
+    resumo_smtp = (
+        f"configurado ({config.SMTP_HOST}:{config.SMTP_PORT}, tls={int(config.SMTP_USE_TLS)}, ssl={int(config.SMTP_USE_SSL)})"
+        if smtp_ok
+        else "ausente"
+    )
+    log.info(
+        f"Configuração OTP inicial: OTP_PROVIDER={provedor} | "
+        f"supabase_auth={'configurado' if sb_ok else 'ausente'} (service_key={tipo_svc}) | "
+        f"smtp={resumo_smtp}"
+    )
+    if smtp_ok and config.SMTP_PORT == 465 and not config.SMTP_USE_SSL:
+        log.warning(
+            "SMTP_PORT=465 detectado sem SMTP_USE_SSL=1; verifique SMTP_USE_SSL=1 e SMTP_USE_TLS=0."
+        )
+    if not _otp_envio_disponivel():
+        log.warning(
+            "Nenhum provedor OTP operacional configurado (Supabase Auth e SMTP ausentes em produção)."
+        )
+
+
+_logar_configuracao_otp_inicial()
 
 
 if __name__ == "__main__":
