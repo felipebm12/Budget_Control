@@ -191,14 +191,14 @@
       <form method="POST" action="{{ url_for('esqueci_senha_nova_senha') }}" id="form-redefinir" novalidate>
         <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
         <div class="login-form-grupo">
-          <label for="nova_senha">Nova Senha (mínimo 8 caracteres)</label>
+          <label for="nova_senha">Nova Senha (mín. 10 caracteres, número e símbolo)</label>
           <div class="login-input-wrap">
             <input
               type="password"
               id="nova_senha"
               name="nova_senha"
               placeholder="Digite a nova senha"
-              minlength="8"
+              minlength="10"
               autocomplete="new-password"
               required
               autofocus
@@ -214,7 +214,7 @@
               id="confirmar_senha"
               name="confirmar_senha"
               placeholder="Repita a nova senha"
-              minlength="8"
+              minlength="10"
               autocomplete="new-password"
               required
             />

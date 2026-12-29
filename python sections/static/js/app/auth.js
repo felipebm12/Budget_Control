@@ -266,8 +266,8 @@
 
       formRedefinir.addEventListener("submit", (e) => {
         let primeiroErro = null;
-        if (inpNova.value.length < 8) {
-          mostrarErroAuth(inpNova, "A nova senha precisa ter no mínimo 8 caracteres.");
+        if (inpNova.value.length < 10) {
+          mostrarErroAuth(inpNova, "A nova senha precisa ter no mínimo 10 caracteres (com número e caractere especial).");
           primeiroErro = primeiroErro || inpNova;
         }
         if (!inpConf.value) {

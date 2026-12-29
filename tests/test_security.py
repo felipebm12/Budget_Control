@@ -290,11 +290,12 @@ class SecurityVerificationSuite(unittest.TestCase):
                 self.row = None
                 if "SELECT v.id, u.id" in sql:
                     if not estado["consumido"]:
-                        self.row = (7, 2, "analista", "Analista", "analista@empresa.local")
+                        self.row = (7, 2, "analista", "Analista", "analista@empresa.local", "")
                 elif "UPDATE verificacoes_conta_otp" in sql:
                     estado["consumido"] = True
                 elif "UPDATE usuarios" in sql:
                     estado["senhas_atualizadas"] += 1
+                    self.row = (2, 2)
 
             def fetchone(self):
                 return self.row
@@ -1522,6 +1523,169 @@ class SecurityVerificationSuite(unittest.TestCase):
             )
         self.assertEqual(resp.status_code, 503)
         mock_lookup.assert_not_called()
+
+    def test_30_login_by_email_and_password_persistence_guards(self):
+        # 1. buscar_usuario_por_username aceita e-mail e username (case-insensitive)
+        captured_sql = []
+
+        class FakeLoginCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, sql, params):
+                captured_sql.append((sql, params))
+
+            def fetchone(self):
+                return (
+                    1, "admin", self.senha_hash, "Administrador", "admin", True,
+                    {}, "admin@empresa.local", 2, "", True, "uuid-sb-admin",
+                )
+
+        class FakeLoginConn:
+            def __init__(self, senha_hash):
+                self.autocommit = True
+                self.cur = FakeLoginCursor()
+                self.cur.senha_hash = senha_hash
+                self.commits = 0
+                self.rollbacks = 0
+
+            def cursor(self):
+                return self.cur
+
+            def commit(self):
+                self.commits += 1
+
+            def rollback(self):
+                self.rollbacks += 1
+
+        login_conn = FakeLoginConn(self.admin_hash)
+
+        @contextmanager
+        def fake_login_db():
+            yield login_conn
+
+        with patch.object(database, "get_db_connection", fake_login_db), \
+             patch.object(database, "_garantir_coluna_permissoes"):
+            u = database.buscar_usuario_por_username("admin@empresa.local")
+        self.assertIsNotNone(u)
+        self.assertEqual(u["username"], "admin")
+        self.assertEqual(u["email"], "admin@empresa.local")
+        self.assertIn("LOWER(email) = LOWER(%s)", captured_sql[0][0])
+        self.assertEqual(captured_sql[0][1], ("admin@empresa.local", "admin@empresa.local", "admin@empresa.local"))
+
+        # 2. consumir_reset_token_otp_e_redefinir_senha faz rollback se UPDATE usuarios afetar 0 linhas
+        class FakeZeroUpdateCursor:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def execute(self, sql, _params=None):
+                self.row = None
+                if "SELECT v.id, u.id" in sql:
+                    self.row = (9, 1, "admin", "Administrador", "admin@empresa.local", "")
+                elif "UPDATE usuarios" in sql:
+                    self.row = None
+
+            def fetchone(self):
+                return self.row
+
+        class FakeZeroUpdateConn:
+            def __init__(self):
+                self.autocommit = True
+                self.commits = 0
+                self.rollbacks = 0
+
+            def cursor(self):
+                return FakeZeroUpdateCursor()
+
+            def commit(self):
+                self.commits += 1
+
+            def rollback(self):
+                self.rollbacks += 1
+
+        zero_conn_otp = FakeZeroUpdateConn()
+
+        @contextmanager
+        def fake_zero_otp_db():
+            yield zero_conn_otp
+
+        with patch.object(database, "get_db_connection", fake_zero_otp_db), \
+             patch.object(database, "_garantir_coluna_permissoes"), \
+             patch.object(database, "_hash_senha", return_value="hash-teste"):
+            with self.assertRaisesRegex(RuntimeError, "0 linhas atualizadas"):
+                database.consumir_reset_token_otp_e_redefinir_senha("token-valido-123456", "NovaSenha#2026")
+        self.assertEqual(zero_conn_otp.commits, 0)
+        self.assertEqual(zero_conn_otp.rollbacks, 1)
+
+        # 3. trocar_senha também faz rollback se UPDATE usuarios afetar 0 linhas
+        zero_conn_trocar = FakeZeroUpdateConn()
+
+        @contextmanager
+        def fake_zero_trocar_db():
+            yield zero_conn_trocar
+
+        with patch.object(database, "get_db_connection", fake_zero_trocar_db), \
+             patch.object(database, "_garantir_coluna_permissoes"), \
+             patch.object(database, "_hash_senha", return_value="hash-teste"):
+            with self.assertRaisesRegex(RuntimeError, "0 linhas atualizadas"):
+                database.trocar_senha(1, "NovaSenha#2026")
+        self.assertEqual(zero_conn_trocar.commits, 0)
+        self.assertEqual(zero_conn_trocar.rollbacks, 1)
+
+        # 4. PUT /api/usuarios/1/senha: rejeita senha de 8 chars fraca, aceita forte, mantém sessão do próprio admin e sincroniza Supabase Auth
+        csrf_admin = self._autenticar(self.admin_row, "AdminForte#2026")
+        admin_atualizado = dict(self.admin_row, session_version=2, supabase_auth_id="uuid-sb-admin")
+
+        with patch.object(database, "buscar_usuario_por_username_por_id", return_value=self.admin_row):
+            r_fraca = self.client.put(
+                "/api/usuarios/1/senha",
+                json={"nova_senha": "abcd1234", "confirmar": "abcd1234"},
+                headers={"X-CSRF-Token": csrf_admin},
+                base_url=self.https_url,
+            )
+            self.assertEqual(r_fraca.status_code, 400)
+            self.assertIn("sugestoes", r_fraca.get_json())
+
+        def fake_lookup_por_id(_uid):
+            return admin_atualizado if fake_lookup_por_id.apos_update else self.admin_row
+
+        fake_lookup_por_id.apos_update = False
+
+        def fake_redefinir(uid, _nova):
+            self.assertEqual(uid, 1)
+            fake_lookup_por_id.apos_update = True
+            return {
+                "id": 1,
+                "username": "admin",
+                "tipo": "admin",
+                "email": "admin@empresa.local",
+                "nome_completo": "Administrador",
+                "supabase_auth_id": "uuid-sb-admin",
+                "session_version": 2,
+            }
+
+        with patch.object(config, "SUPABASE_URL", "https://proj.supabase.co"), \
+             patch.object(config, "SUPABASE_SERVICE_ROLE_KEY", "sb_secret_123"), \
+             patch.object(database, "buscar_usuario_por_username_por_id", side_effect=fake_lookup_por_id), \
+             patch.object(database, "redefinir_senha_usuario_por_id", side_effect=fake_redefinir), \
+             patch.object(app_module, "_supabase_atualizar_usuario_auth", return_value=True) as mock_sb_sync, \
+             patch.object(app_module, "_enviar_notificacao_senha_alterada_async"):
+            r_ok = self.client.put(
+                "/api/usuarios/1/senha",
+                json={"nova_senha": "NovaSenhaForte#2026", "confirmar": "NovaSenhaForte#2026"},
+                headers={"X-CSRF-Token": csrf_admin},
+                base_url=self.https_url,
+            )
+        self.assertEqual(r_ok.status_code, 200)
+        mock_sb_sync.assert_called_once_with("uuid-sb-admin", password="NovaSenhaForte#2026")
+        with self.client.session_transaction(base_url=self.https_url) as sess:
+            self.assertEqual(sess.get("_user_id"), "1:2")
 
 
 if __name__ == "__main__":

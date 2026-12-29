@@ -577,7 +577,7 @@ async function redefinirSenhaUsuario(id, username) {
           Ou defina manualmente uma nova senha para <strong>"${escapeHtml(username)}"</strong>:
         </p>
         <div>
-          <label style="font-size:0.8rem; font-weight:600; color:var(--cinza-700); display:block; margin-bottom:0.25rem;">Nova Senha (mínimo 8 caracteres) *</label>
+          <label style="font-size:0.8rem; font-weight:600; color:var(--cinza-700); display:block; margin-bottom:0.25rem;">Nova Senha (mín. 10 caracteres, número e símbolo) *</label>
           <input id="swal-reset-senha" type="password" class="swal2-input" placeholder="Digite a nova senha" style="margin:0; width:100%; box-sizing:border-box;">
         </div>
         <div>
@@ -607,8 +607,8 @@ async function redefinirSenhaUsuario(id, username) {
       const novaSenha = document.getElementById("swal-reset-senha")?.value || "";
       const confirmar = document.getElementById("swal-reset-confirmar")?.value || "";
 
-      if (!novaSenha || novaSenha.length < 8) {
-        mostrarErroCampo("swal-reset-senha", "A nova senha deve ter no mínimo 8 caracteres.", true);
+      if (!novaSenha || novaSenha.length < 10) {
+        mostrarErroCampo("swal-reset-senha", "A nova senha deve ter no mínimo 10 caracteres (com número e caractere especial).", true);
         return false;
       }
       if (novaSenha !== confirmar) {
@@ -680,7 +680,7 @@ if (btnTrocarSenha) {
             <input id="swal-senha-atual" type="password" class="swal2-input" placeholder="Digite sua senha atual" style="margin:0; width:100%; box-sizing:border-box;">
           </div>
           <div>
-            <label for="swal-nova-senha" style="font-size:0.8rem; font-weight:600; color:var(--cinza-700); display:block; margin-bottom:0.3rem;">Nova Senha (mínimo 8 caracteres)</label>
+            <label for="swal-nova-senha" style="font-size:0.8rem; font-weight:600; color:var(--cinza-700); display:block; margin-bottom:0.3rem;">Nova Senha (mín. 10 caracteres, número e símbolo)</label>
             <input id="swal-nova-senha" type="password" class="swal2-input" placeholder="Digite a nova senha" style="margin:0; width:100%; box-sizing:border-box;">
           </div>
           <div>
@@ -709,8 +709,8 @@ if (btnTrocarSenha) {
           mostrarErroCampo("swal-senha-atual", "Informe sua senha atual.", true);
           return false;
         }
-        if (novaSenha.length < 8) {
-          mostrarErroCampo("swal-nova-senha", "A nova senha deve ter no mínimo 8 caracteres.", true);
+        if (novaSenha.length < 10) {
+          mostrarErroCampo("swal-nova-senha", "A nova senha deve ter no mínimo 10 caracteres (com número e caractere especial).", true);
           return false;
         }
         if (!confirmar || novaSenha !== confirmar) {

@@ -406,6 +406,18 @@ def _limpar_lockout(chave: str) -> None:
         _lockout_mem_buckets.pop(chave, None)
 
 
+def _limpar_lockout_conta(username: str, email: str = "", identificador: str = "") -> None:
+    """Limpa lockout progressivo e rate limit de login para username, e-mail e identificador informados."""
+    chaves: set[str] = set()
+    for bruto in (username, email, identificador):
+        norm = (bruto or "").strip().lower()
+        if norm:
+            chaves.add(norm)
+    for chave in chaves:
+        _limpar_lockout(f"login_user:{chave}")
+        _limpar_rate_limit(f"login_user:{chave}", persistente=True)
+
+
 def _gerar_csrf_token() -> str:
     """Gera (ou retorna) o token CSRF criptográfico associado à sessão atual."""
     token = session.get("_csrf_token")
@@ -1296,8 +1308,9 @@ def _supabase_atualizar_usuario_auth(
     auth_id: str,
     email: str | None = None,
     telefone: str | None = None,
+    password: str | None = None,
 ) -> bool:
-    """Mantém e-mail/telefone sincronizados em auth.users do Supabase quando o usuário altera em Minha Conta."""
+    """Mantém e-mail/telefone/senha sincronizados em auth.users do Supabase quando alterados na conta."""
     if not auth_id or not config.SUPABASE_URL or not config.SUPABASE_SERVICE_ROLE_KEY:
         return False
     payload = {}
@@ -1308,15 +1321,58 @@ def _supabase_atualizar_usuario_auth(
         payload["phone"] = telefone
         if telefone:
             payload["phone_confirm"] = True
+    if password is not None:
+        payload["password"] = password
     if not payload:
         return False
-    status, _ = _supabase_http_request(
+    status, dados = _supabase_http_request(
         "PUT",
         f"/auth/v1/admin/users/{urllib.parse.quote(auth_id, safe='')}",
         payload,
         usar_service_role=True,
     )
-    return 200 <= status < 300
+    if 200 <= status < 300:
+        return True
+    log.warning(
+        f"Supabase Auth falhou ao atualizar usuário auth.users (status={status}): {_extrair_erro_supabase(dados)}"
+    )
+    return False
+
+
+def _supabase_sincronizar_senha_auth(
+    user_id: int,
+    auth_id: str,
+    email: str,
+    nova_senha: str,
+) -> bool:
+    """
+    Sincroniza (best-effort) a nova senha em auth.users do Supabase quando disponível.
+    Nunca interrompe a persistência local em public.usuarios e nunca registra a senha em log.
+    """
+    if not config.SUPABASE_URL or not config.SUPABASE_SERVICE_ROLE_KEY:
+        return False
+    try:
+        if auth_id:
+            return _supabase_atualizar_usuario_auth(auth_id, password=nova_senha)
+        if not email:
+            return False
+        status, dados = _supabase_http_request(
+            "POST",
+            "/auth/v1/admin/users",
+            {"email": email, "password": nova_senha, "email_confirm": True},
+            usar_service_role=True,
+        )
+        if 200 <= status < 300 and isinstance(dados, dict):
+            novo_auth_id = (dados.get("id") or "").strip()
+            if novo_auth_id:
+                database.salvar_supabase_auth_id(int(user_id), novo_auth_id)
+            return True
+        log.warning(
+            f"Supabase Auth não sincronizou senha para user_id={user_id} (status={status}): {_extrair_erro_supabase(dados)}"
+        )
+    except Exception as e:
+        log.warning(f"Erro ao sincronizar senha com Supabase Auth (user_id={user_id}): {type(e).__name__}")
+    return False
 
 
 def _mascarar_email(email: str) -> str:
@@ -1542,8 +1598,11 @@ def login():
             senha_valida = False
 
         if usuario_data and senha_valida:
-            _limpar_rate_limit(chave_rl_user, persistente=True)
-            _limpar_lockout(f"login_user:{username_key}")
+            _limpar_lockout_conta(
+                usuario_data.get("username", ""),
+                usuario_data.get("email", ""),
+                username,
+            )
             next_page = request.args.get("next") or request.form.get("next")
 
             # Primeiro acesso de usuário novo: exige confirmação do e-mail via OTP de 6 dígitos
@@ -2166,7 +2225,13 @@ def esqueci_senha_nova_senha():
     try:
         resultado = database.consumir_reset_token_otp_e_redefinir_senha(reset_token, nova_senha)
         _limpar_sessao_otp_reset()
-        _limpar_lockout(f"login_user:{resultado['username'].lower()}")
+        _limpar_lockout_conta(resultado["username"], resultado.get("email", ""))
+        _supabase_sincronizar_senha_auth(
+            int(resultado["usuario_id"]),
+            resultado.get("supabase_auth_id", ""),
+            resultado.get("email", ""),
+            nova_senha,
+        )
         _registrar_evento_seguranca("password_reset_otp_success", f"user=\"{resultado['username'][:60]}\"", nivel="info")
         _enviar_notificacao_senha_alterada_async(resultado.get("email", ""), resultado.get("nome_completo", ""))
         log.info(f"Senha redefinida via OTP para o usuário: {resultado['username']}")
@@ -2326,6 +2391,13 @@ def api_trocar_senha():
             login_user(Usuario(usuario_atualizado), remember=False)
             session.permanent = True
         _limpar_rate_limit(chave_rl, persistente=True)
+        _limpar_lockout_conta(current_user.username, usuario_data.get("email", ""))
+        _supabase_sincronizar_senha_auth(
+            int(current_user.id),
+            usuario_data.get("supabase_auth_id", ""),
+            usuario_data.get("email", ""),
+            nova_senha,
+        )
         log.info(f"Senha alterada: {current_user.username}")
         _registrar_evento_seguranca("password_changed", f"user=\"{current_user.username[:60]}\"", nivel="info")
         _enviar_notificacao_senha_alterada_async(usuario_data.get("email", ""), usuario_data.get("nome_completo", ""))
@@ -2686,11 +2758,28 @@ def api_redefinir_senha_usuario(user_id: int):
         return jsonify({"erro": "Informe a nova senha."}), 400
     if nova_senha != confirmar:
         return jsonify({"erro": "A nova senha e a confirmação não conferem."}), 400
-    if len(nova_senha) < 8:
-        return jsonify({"erro": "A nova senha deve ter pelo menos 8 caracteres."}), 400
+    validacao = password_validation.validar_senha_complexidade(nova_senha)
+    if not validacao["valida"]:
+        return jsonify({
+            "erro": validacao["erros"][0] if validacao["erros"] else "Senha fraca ou inválida.",
+            "sugestoes": validacao["sugestoes"],
+            "forca": validacao["forca"],
+        }), 400
 
     try:
         resultado = database.redefinir_senha_usuario_por_id(user_id, nova_senha)
+        _limpar_lockout_conta(resultado["username"], resultado.get("email", ""))
+        if int(user_id) == int(current_user.id):
+            usuario_atualizado = database.buscar_usuario_por_username_por_id(int(current_user.id))
+            if usuario_atualizado:
+                login_user(Usuario(usuario_atualizado), remember=False)
+                session.permanent = True
+        _supabase_sincronizar_senha_auth(
+            int(resultado["id"]),
+            resultado.get("supabase_auth_id", ""),
+            resultado.get("email", ""),
+            nova_senha,
+        )
         log.info(f"Senha do usuário {resultado['username']} redefinida por {current_user.username}")
         _enviar_notificacao_senha_alterada_async(resultado.get("email", ""), resultado.get("nome_completo", ""))
         return jsonify({"sucesso": True, "mensagem": f"Senha de '{resultado['username']}' redefinida com sucesso!"})

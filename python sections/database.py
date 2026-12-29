@@ -1549,13 +1549,18 @@ def buscar_usuario_por_username(username: str) -> dict | None:
                COALESCE(session_version, 1), COALESCE(telefone, ''),
                COALESCE(email_confirmado, true), COALESCE(supabase_auth_id, '')
         FROM usuarios
-        WHERE LOWER(username) = LOWER(%s) AND ativo = true
+        WHERE ativo = true
+          AND (
+              LOWER(username) = LOWER(%s)
+              OR (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(%s))
+          )
+        ORDER BY CASE WHEN LOWER(username) = LOWER(%s) THEN 0 ELSE 1 END
         LIMIT 1;
     """
     try:
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(query, (username,))
+                cur.execute(query, (username, username, username))
                 row = cur.fetchone()
                 if not row:
                     return None
@@ -1738,9 +1743,14 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
         with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s;",
-                    (novo_hash, user_id)
+                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, session_version;",
+                    (novo_hash, user_id),
                 )
+                atualizado = cur.fetchone()
+                if not atualizado:
+                    raise RuntimeError(
+                        f"Falha ao persistir nova senha em public.usuarios (user_id={user_id}: 0 linhas atualizadas)."
+                    )
                 cur.execute(
                     "UPDATE tokens_recuperacao_senha SET usado_em = now() WHERE usuario_id = %s AND usado_em IS NULL;",
                     (user_id,),
@@ -1750,6 +1760,9 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
                     (user_id,),
                 )
         invalidar_cache_usuario(user_id)
+        log.info(
+            f"Nova senha persistida em public.usuarios para user_id={user_id} (session_version={atualizado[1]})."
+        )
     except Exception as e:
         log.error(f"Erro ao trocar senha (user_id={user_id}): {e}")
         raise
@@ -1758,14 +1771,15 @@ def trocar_senha(user_id: int, nova_senha: str) -> None:
 def redefinir_senha_por_username(username: str, nova_senha: str) -> dict:
     """
     Redefine a senha sem exigir a senha atual (recuperação via CLI).
-    Reativa a conta se estiver inativa. Não registra a senha em log.
+    Reativa a conta se estiver inativa e invalida tokens/desafios pendentes. Não registra a senha em log.
     """
+    _garantir_coluna_permissoes()
     username = (username or "").strip()
     if not username:
         raise ValueError("Informe o nome de usuário.")
     novo_hash = _hash_senha(nova_senha)
     try:
-        with get_db_connection() as conn:
+        with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """
@@ -1773,17 +1787,28 @@ def redefinir_senha_por_username(username: str, nova_senha: str) -> dict:
                        SET senha_hash = %s,
                            ativo = true,
                            session_version = COALESCE(session_version, 1) + 1
-                     WHERE username = %s
-                 RETURNING id, username, tipo;
+                     WHERE LOWER(username) = LOWER(%s)
+                        OR (email IS NOT NULL AND email <> '' AND LOWER(email) = LOWER(%s))
+                 RETURNING id, username, tipo, session_version;
                     """,
-                    (novo_hash, username),
+                    (novo_hash, username, username),
                 )
                 row = cur.fetchone()
-                conn.commit()
                 if not row:
                     raise ValueError(f"Usuário '{username}' não encontrado.")
-                invalidar_cache_usuario(row[0])
-                return {"id": row[0], "username": row[1], "tipo": row[2]}
+                cur.execute(
+                    "UPDATE tokens_recuperacao_senha SET usado_em = now() WHERE usuario_id = %s AND usado_em IS NULL;",
+                    (row[0],),
+                )
+                cur.execute(
+                    "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
+                    (row[0],),
+                )
+        invalidar_cache_usuario(row[0])
+        log.info(
+            f"Nova senha persistida em public.usuarios via CLI para '{row[1]}' (user_id={row[0]}, session_version={row[3]})."
+        )
+        return {"id": row[0], "username": row[1], "tipo": row[2], "session_version": int(row[3])}
     except ValueError:
         raise
     except Exception as e:
@@ -2051,8 +2076,8 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
         with _get_db_transaction() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo, COALESCE(email, ''), nome_completo;",
-                    (novo_hash, user_id)
+                    "UPDATE usuarios SET senha_hash = %s, session_version = COALESCE(session_version, 1) + 1 WHERE id = %s RETURNING id, username, tipo, COALESCE(email, ''), nome_completo, COALESCE(supabase_auth_id, ''), session_version;",
+                    (novo_hash, user_id),
                 )
                 r = cur.fetchone()
                 if not r:
@@ -2065,14 +2090,19 @@ def redefinir_senha_usuario_por_id(user_id: int, nova_senha: str) -> dict:
                     "UPDATE verificacoes_conta_otp SET usado_em = now() WHERE usuario_id = %s AND tipo = 'reset_senha' AND usado_em IS NULL;",
                     (user_id,),
                 )
-                invalidar_cache_usuario(user_id)
-                return {
-                    "id": r[0],
-                    "username": r[1],
-                    "tipo": r[2],
-                    "email": r[3] or "",
-                    "nome_completo": r[4] or r[1],
-                }
+        invalidar_cache_usuario(user_id)
+        log.info(
+            f"Nova senha persistida em public.usuarios para '{r[1]}' (user_id={r[0]}, session_version={r[6]})."
+        )
+        return {
+            "id": r[0],
+            "username": r[1],
+            "tipo": r[2],
+            "email": r[3] or "",
+            "nome_completo": r[4] or r[1],
+            "supabase_auth_id": r[5] or "",
+            "session_version": int(r[6] or 1),
+        }
     except ValueError:
         raise
     except Exception as e:
@@ -2565,7 +2595,8 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT v.id, u.id, u.username, u.nome_completo, COALESCE(u.email, '')
+                    SELECT v.id, u.id, u.username, u.nome_completo, COALESCE(u.email, ''),
+                           COALESCE(u.supabase_auth_id, '')
                     FROM verificacoes_conta_otp v
                     JOIN usuarios u ON u.id = v.usuario_id
                     WHERE v.reset_token_hash = %s
@@ -2583,7 +2614,9 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
                 if not row:
                     raise ValueError("Esta sessão de redefinição expirou ou já foi utilizada. Solicite um novo código.")
 
-                desafio_id, user_id, username, nome_completo, email = row[0], row[1], row[2], row[3] or row[2], row[4] or ""
+                desafio_id, user_id, username, nome_completo, email, supabase_auth_id = (
+                    row[0], row[1], row[2], row[3] or row[2], row[4] or "", row[5] or ""
+                )
 
                 cur.execute(
                     """
@@ -2607,18 +2640,29 @@ def consumir_reset_token_otp_e_redefinir_senha(reset_token: str, nova_senha: str
                        SET senha_hash = %s,
                            email_confirmado = true,
                            session_version = COALESCE(session_version, 1) + 1
-                     WHERE id = %s;
+                     WHERE id = %s
+                 RETURNING id, session_version;
                     """,
                     (novo_hash, user_id),
                 )
-                invalidar_cache_usuario(user_id)
-                return {
-                    "usuario_id": user_id,
-                    "username": username,
-                    "nome_completo": nome_completo,
-                    "email": email,
-                    "desafio_id": desafio_id,
-                }
+                atualizado = cur.fetchone()
+                if not atualizado:
+                    raise RuntimeError(
+                        f"Falha ao persistir nova senha em public.usuarios para user_id={user_id} (0 linhas atualizadas)."
+                    )
+        invalidar_cache_usuario(user_id)
+        log.info(
+            f"Nova senha persistida em public.usuarios via OTP para '{username}' (user_id={user_id}, session_version={atualizado[1]})."
+        )
+        return {
+            "usuario_id": user_id,
+            "username": username,
+            "nome_completo": nome_completo,
+            "email": email,
+            "supabase_auth_id": supabase_auth_id,
+            "session_version": int(atualizado[1]),
+            "desafio_id": desafio_id,
+        }
     except ValueError:
         raise
     except Exception as e:
@@ -2930,17 +2974,27 @@ def consumir_token_e_redefinir_senha(token_raw: str, nova_senha: str) -> dict:
                     UPDATE usuarios
                        SET senha_hash = %s,
                            session_version = COALESCE(session_version, 1) + 1
-                     WHERE id = %s;
+                     WHERE id = %s
+                 RETURNING id, session_version;
                     """,
                     (novo_hash, user_id),
                 )
-                invalidar_cache_usuario(user_id)
-                return {
-                    "usuario_id": user_id,
-                    "username": username,
-                    "email": email,
-                    "token_id": token_id,
-                }
+                atualizado = cur.fetchone()
+                if not atualizado:
+                    raise RuntimeError(
+                        f"Falha ao persistir nova senha em public.usuarios para user_id={user_id} (0 linhas atualizadas)."
+                    )
+        invalidar_cache_usuario(user_id)
+        log.info(
+            f"Nova senha persistida em public.usuarios via token legado para '{username}' (user_id={user_id}, session_version={atualizado[1]})."
+        )
+        return {
+            "usuario_id": user_id,
+            "username": username,
+            "email": email,
+            "token_id": token_id,
+            "session_version": int(atualizado[1]),
+        }
     except ValueError:
         raise
     except Exception as e:
