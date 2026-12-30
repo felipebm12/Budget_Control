@@ -43,7 +43,7 @@ body {
   outline-offset: 2px;
 }
 
-header {
+header:not(.app-topbar) {
   background: linear-gradient(135deg, #d9642b 0%, #bd521e 100%);
   padding: 1.25rem 1.5rem;
   box-shadow: 0 2px 0 rgba(255, 255, 255, .1) inset, 0 4px 14px rgba(143, 59, 20, .18);
@@ -175,7 +175,7 @@ thead th.th-sortable.sort-ativo { color: var(--primaria-hover); background: var(
 .dropdown-item:hover { background: #fdf5ef; }
 
 @media (max-width: 768px) {
-  header { padding: 1rem; }
+  header:not(.app-topbar) { padding: 1rem; }
   .toolbar-container, main { padding-left: .875rem; padding-right: .875rem; }
   .toolbar { padding: .875rem; }
   .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }

@@ -181,10 +181,12 @@ function aplicarPermissoesInterface() {
   if (btnNovaCat) btnNovaCat.style.display = temPermissao("categorias_gerenciar") ? "" : "none";
 
   const podeExportar = temPermissao("relatorios_exportar");
+  const grupoRelatorios = document.getElementById("sidebar-grupo-relatorios");
   const btnExportarPdf = document.getElementById("btn-exportar-pdf");
   const btnExportarCsv = document.getElementById("btn-exportar-csv");
   const btnExportarImagem = document.getElementById("btn-exportar-imagem");
   const boxExportarResumoSetor = document.getElementById("box-exportar-resumo-setor");
+  if (grupoRelatorios) grupoRelatorios.style.display = podeExportar ? "" : "none";
   if (btnExportarPdf) btnExportarPdf.style.display = podeExportar ? "" : "none";
   if (btnExportarCsv) btnExportarCsv.style.display = podeExportar ? "" : "none";
   if (btnExportarImagem) btnExportarImagem.style.display = podeExportar ? "" : "none";

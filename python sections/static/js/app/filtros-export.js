@@ -488,7 +488,7 @@ async function capturarEBaixarElementoPng(elementoAlvo, nomeArquivo, opcoesExtra
       ignoreElements: (el) => {
         if (!el) return false;
         if (el.classList && el.classList.contains("swal2-container")) return true;
-        if (el.id === "painel-menu-sistema") return true;
+        if (el.id === "painel-menu-sistema" || el.id === "sidebar-backdrop") return true;
         if (opcoesExtras.ignorarSeletor && el.matches && el.matches(opcoesExtras.ignorarSeletor)) return true;
         return false;
       }

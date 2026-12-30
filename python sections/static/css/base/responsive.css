@@ -9,5 +9,4 @@
   .view-btn { flex: 1; justify-content: center; }
   .form-row { grid-template-columns: 1fr; }
   select.input-controle { max-width: 100%; }
-  .dropdown-painel { right: auto; left: 0; width: 100%; max-width: 320px; }
 }

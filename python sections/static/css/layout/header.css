@@ -1,5 +1,5 @@
 /* ── Header ────────────────────────────────────────────────────── */
-header {
+header:not(.app-topbar) {
   background: var(--primaria);
   color: var(--branco);
   padding: 1rem 1.5rem;

@@ -11,18 +11,25 @@
 {% endblock %}
 
 {% block content %}
-  {% include "partials/header.html" %}
+  <div class="app-shell" id="app-shell">
+    {% include "partials/sidebar.html" %}
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
 
-  {% include "partials/filtros.html" %}
+    <div class="app-workspace" id="app-workspace">
+      {% include "partials/header.html" %}
 
-  <!-- ── Conteúdo Principal ──────────────────────────────────────────────── -->
-  <main>
-    {% include "partials/kpis.html" %}
+      {% include "partials/filtros.html" %}
 
-    {% include "partials/tabelas.html" %}
-  </main>
+      <!-- ── Conteúdo Principal ──────────────────────────────────────────── -->
+      <main>
+        {% include "partials/kpis.html" %}
 
-  {% include "partials/footer.html" %}
+        {% include "partials/tabelas.html" %}
+      </main>
+
+      {% include "partials/footer.html" %}
+    </div>
+  </div>
 
   {% include "modals/despesa_nova.html" %}
   {% include "modals/despesa_editar.html" %}
