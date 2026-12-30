@@ -8,3 +8,26 @@ footer:not(.layout-footer) {
   background: var(--branco);
   margin-top: auto;
 }
+
+/* ── Footer do workspace (alinhado ao rodapé de perfil da sidebar) ─── */
+.layout-footer {
+  height: var(--bottombar-h);
+  padding: 0 1.25rem;
+  border-top: 1px solid var(--cinza-200);
+  background: var(--cinza-50);
+  color: var(--cinza-600);
+  font-size: 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 960px) {
+  .layout-footer {
+    height: auto;
+    min-height: var(--bottombar-h);
+    padding: 0.75rem 1rem;
+  }
+}

@@ -35,7 +35,7 @@
   /* ── Layout de sidebar ──────────────────────────────────── */
   --sidebar-w:      215px;   /* largura da sidebar */
   --topbar-h:        64px;   /* altura da barra de topo (brand + título) */
-  --bottombar-h:     56px;   /* altura da barra inferior (perfil + rodapé) */
+  --bottombar-h:     60px;   /* altura da barra inferior (perfil + rodapé) */
 }
 
 @font-face {
