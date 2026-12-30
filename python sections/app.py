@@ -3258,6 +3258,18 @@ def api_despesas():
         return jsonify({"erro": "Falha ao consultar despesas."}), 500
 
 
+@app.route("/api/despesas/periodo", methods=["GET"])
+@login_required
+def api_despesas_periodo():
+    """Retorna a data da primeira e da última despesa cadastrada para o filtro 'Todo o Período'."""
+    try:
+        periodo = database.buscar_periodo_despesas()
+        return jsonify(periodo)
+    except Exception as e:
+        log.error(f"Erro em /api/despesas/periodo: {e}")
+        return jsonify({"erro": "Falha ao consultar o período das despesas."}), 500
+
+
 @app.route("/api/despesas/<int:despesa_id>", methods=["PUT", "DELETE"])
 @login_required
 def api_despesa_item(despesa_id: int):

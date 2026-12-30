@@ -512,6 +512,7 @@ async function confirmarExcluirDespesa(id, descricao, valorFmt) {
     if (res.ok && data.sucesso) {
       avisarSucesso('Despesa excluída com sucesso!');
       await carregarListasAuxiliares();
+      await sincronizarPeriodoTodoSeAtivo();
       await carregarDadosView({ preservarScroll: true, silencioso: true });
     } else {
       Swal.fire({ icon: 'error', title: 'Erro ao excluir', text: data.erro || 'Não foi possível excluir a despesa.' });
@@ -551,6 +552,7 @@ document.getElementById("btn-limpar-todas-despesas")?.addEventListener("click", 
         confirmButtonColor: '#DB7E04',
       });
       await carregarListasAuxiliares();
+      await sincronizarPeriodoTodoSeAtivo();
       await carregarDadosView();
     } else {
       Swal.fire({ icon: 'error', title: 'Erro ao limpar despesas', text: data.erro || 'Erro desconhecido.' });

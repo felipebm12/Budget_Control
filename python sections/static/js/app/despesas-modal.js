@@ -197,6 +197,7 @@ document.getElementById("form-despesa").addEventListener("submit", async (e) => 
     fecharModal("modal-despesa");
 
     await carregarListasAuxiliares();
+    await sincronizarPeriodoTodoSeAtivo();
     await carregarDadosView();
   } catch (err) {
     avisarErro(err.message);
@@ -278,6 +279,7 @@ document.getElementById("form-editar-despesa").addEventListener("submit", async 
     fecharModal("modal-editar-despesa");
 
     await carregarListasAuxiliares();
+    await sincronizarPeriodoTodoSeAtivo();
     await carregarDadosView({ preservarScroll: true, silencioso: true, destacarId: Number(id) });
   } catch (err) {
     avisarErro(err.message);

@@ -1178,6 +1178,38 @@ def buscar_despesas(ano: int = None, mes: int = None) -> list[dict]:
     return buscar_despesas_periodo(dt_inicio, dt_fim)
 
 
+def buscar_periodo_despesas() -> dict:
+    """Retorna a data da primeira e da última despesa cadastrada (formato ISO YYYY-MM-DD)."""
+    query = """
+        SELECT MIN(data_compra), MAX(data_compra)
+        FROM despesas
+        WHERE data_compra IS NOT NULL;
+    """
+    try:
+        with get_db_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(query)
+                row = cur.fetchone()
+    except Exception as e:
+        log.error(f"Erro ao buscar período das despesas: {e}")
+        raise
+
+    def _fmt_iso(val):
+        if val is None:
+            return None
+        if hasattr(val, "strftime"):
+            return val.strftime("%Y-%m-%d")
+        return str(val)
+
+    data_inicio = _fmt_iso(row[0]) if row else None
+    data_fim = _fmt_iso(row[1]) if row else None
+    return {
+        "data_inicio": data_inicio,
+        "data_fim": data_fim,
+        "possui_despesas": bool(data_inicio and data_fim),
+    }
+
+
 def _obter_ou_criar_orcamento_mensal_id(cur, ano: int, mes: int) -> int:
     """Obtém ou cria o orcamento_mensal_id para (ano, mes) de forma otimizada."""
     cur.execute(

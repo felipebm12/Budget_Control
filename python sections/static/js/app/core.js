@@ -195,6 +195,7 @@ function aplicarPermissoesInterface() {
 const estado = {
   dataInicio: "",
   dataFim: "",
+  presetAtivo: "este-mes",
   setorId: 0,
   setorDestinoId: 0,
   fornecedorId: 0,

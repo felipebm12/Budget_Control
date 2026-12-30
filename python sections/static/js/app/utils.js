@@ -105,6 +105,17 @@ const fmtDataBR = (isoStr) => {
   return `${d}/${m}/${y}`;
 };
 
+function obterDataHojeIso() {
+  if (typeof Temporal !== "undefined" && Temporal?.Now?.plainDateISO) {
+    return Temporal.Now.plainDateISO().toString();
+  }
+  const hoje = new Date();
+  const y = hoje.getFullYear();
+  const m = String(hoje.getMonth() + 1).padStart(2, "0");
+  const d = String(hoje.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 // ── Lógica de Status do Orçamento ──────────────────────────────────────
 function obterStatusOrcamento(percentual, orcado, gasto) {
   const pct = Number(percentual || 0);
@@ -383,6 +394,7 @@ function configurarDatasIniciais() {
 
   estado.dataInicio = `${y}-${String(m).padStart(2, "0")}-01`;
   estado.dataFim = `${y}-${String(m).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
+  estado.presetAtivo = "este-mes";
 
   document.getElementById("filtro-data-inicio").value = estado.dataInicio;
   document.getElementById("filtro-data-fim").value = estado.dataFim;

@@ -28,7 +28,7 @@ function mostrarVazio() {
 
   if (tituloEl && descEl && acoesEl) {
     const temFiltrosAvancados = estado.setorId > 0 || estado.setorDestinoId > 0 || estado.fornecedorId > 0 || estado.categoriaId > 0;
-    const ehTodoPeriodo = estado.dataInicio === "2020-01-01" && estado.dataFim === "2030-12-31";
+    const ehTodoPeriodo = estado.presetAtivo === "todos";
 
     if (temFiltrosAvancados) {
       tituloEl.textContent = "Nenhum registro encontrado para os filtros ativos";
@@ -155,21 +155,100 @@ document.getElementById("filtro-categoria").addEventListener("change", (e) => {
   carregarDadosView();
 });
 
+let _requisicaoPeriodoSeq = 0;
+
 function desmarcarPresets() {
+  _requisicaoPeriodoSeq++;
+  estado.presetAtivo = null;
   document.querySelectorAll(".btn-preset").forEach((btn) => {
     btn.classList.remove("ativo");
     btn.setAttribute("aria-pressed", "false");
   });
 }
 
+async function aplicarPeriodoTotalDespesas(opcoes = {}) {
+  const { silencioso = false, notificarVazio = false } = opcoes;
+  const reqSeq = ++_requisicaoPeriodoSeq;
+
+  if (!silencioso) {
+    mostrarLoading();
+  }
+
+  try {
+    const res = await fetch("/api/despesas/periodo");
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      data = {};
+    }
+
+    if (reqSeq !== _requisicaoPeriodoSeq || estado.presetAtivo !== "todos") {
+      return false;
+    }
+
+    if (!res.ok || data.erro) {
+      const msgErro = data.erro || "Falha ao consultar o período das despesas.";
+      if (!silencioso) {
+        mostrarErro(msgErro);
+      } else {
+        avisarErro(msgErro);
+      }
+      return false;
+    }
+
+    if (data.data_inicio && data.data_fim) {
+      estado.dataInicio = data.data_inicio;
+      estado.dataFim = data.data_fim;
+    } else {
+      const hojeIso = obterDataHojeIso();
+      estado.dataInicio = hojeIso;
+      estado.dataFim = hojeIso;
+      if (notificarVazio && estado.visao === "resumida") {
+        Toast.fire({ icon: "info", title: "Nenhuma despesa cadastrada ainda." });
+      }
+    }
+
+    document.getElementById("filtro-data-inicio").value = estado.dataInicio;
+    document.getElementById("filtro-data-fim").value = estado.dataFim;
+    return true;
+  } catch (e) {
+    if (reqSeq !== _requisicaoPeriodoSeq || estado.presetAtivo !== "todos") {
+      return false;
+    }
+    const msgErro = "Falha ao comunicar com o servidor: " + e.message;
+    if (!silencioso) {
+      mostrarErro(msgErro);
+    } else {
+      avisarErro(msgErro);
+    }
+    return false;
+  }
+}
+
+async function sincronizarPeriodoTodoSeAtivo(opcoes = {}) {
+  if (estado.presetAtivo !== "todos") return true;
+  return aplicarPeriodoTotalDespesas({ silencioso: true, notificarVazio: false, ...opcoes });
+}
+
 // Atalhos Rápidos de Data
 document.querySelectorAll(".btn-preset").forEach((btn) => {
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", async () => {
     desmarcarPresets();
     btn.classList.add("ativo");
     btn.setAttribute("aria-pressed", "true");
 
     const tipo = btn.getAttribute("data-preset");
+    estado.presetAtivo = tipo;
+
+    if (tipo === "todos") {
+      const ok = await aplicarPeriodoTotalDespesas({ silencioso: false, notificarVazio: true });
+      if (ok) {
+        await carregarDadosView();
+      }
+      return;
+    }
+
     const hoje = new Date();
     const y = hoje.getFullYear();
     const m = hoje.getMonth() + 1;
@@ -191,9 +270,6 @@ document.querySelectorAll(".btn-preset").forEach((btn) => {
       const anoPrev = y - 1;
       estado.dataInicio = `${anoPrev}-01-01`;
       estado.dataFim = `${anoPrev}-12-31`;
-    } else if (tipo === "todos") {
-      estado.dataInicio = "2020-01-01";
-      estado.dataFim = "2030-12-31";
     }
 
     document.getElementById("filtro-data-inicio").value = estado.dataInicio;
