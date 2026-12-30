@@ -1,59 +1,66 @@
 // ── Controle do Menu Lateral (Sidebar Desktop + Drawer Mobile) ──────────
 (() => {
+  const appShell = document.getElementById("app-shell");
   const sidebar = document.getElementById("sidebar");
-  const overlay = document.getElementById("sidebar-overlay");
+  const backdrop = document.getElementById("sidebar-backdrop");
   const btnToggle = document.getElementById("btn-toggle-sidebar");
+  const btnFecharMobile = document.getElementById("btn-fechar-sidebar-mobile");
 
   if (!sidebar || !btnToggle) return;
 
   const mobileMedia = window.matchMedia("(max-width: 960px)");
 
-  function ehMobile() {
-    return mobileMedia.matches;
-  }
+  function ehMobile() { return mobileMedia.matches; }
 
-  function fecharDrawer() {
-    sidebar.classList.remove("sidebar--aberta");
-    if (overlay) overlay.classList.remove("sidebar-overlay--visivel");
+  function fecharDrawer(restaurarFoco = false) {
+    sidebar.classList.remove("aberta");
+    if (backdrop) backdrop.classList.remove("visivel");
     btnToggle.setAttribute("aria-expanded", "false");
     document.body.style.overflow = "";
+    if (restaurarFoco) btnToggle.focus();
   }
 
   function abrirDrawer() {
-    sidebar.classList.add("sidebar--aberta");
-    if (overlay) overlay.classList.add("sidebar-overlay--visivel");
+    sidebar.classList.add("aberta");
+    if (backdrop) backdrop.classList.add("visivel");
     btnToggle.setAttribute("aria-expanded", "true");
     document.body.style.overflow = "hidden";
+    if (btnFecharMobile) btnFecharMobile.focus({ preventScroll: true });
   }
 
   btnToggle.addEventListener("click", () => {
-    if (sidebar.classList.contains("sidebar--aberta")) {
-      fecharDrawer();
-    } else {
-      abrirDrawer();
+    if (ehMobile()) {
+      sidebar.classList.contains("aberta") ? fecharDrawer(false) : abrirDrawer();
+      return;
+    }
+    // Desktop: recolher/expandir via app-shell
+    if (appShell) {
+      const recolhida = appShell.classList.toggle("sidebar-recolhida");
+      try { localStorage.setItem("budget_control_sidebar_recolhida", recolhida ? "1" : "0"); } catch {}
     }
   });
 
-  if (overlay) overlay.addEventListener("click", fecharDrawer);
+  btnFecharMobile?.addEventListener("click", () => fecharDrawer(true));
+  if (backdrop) backdrop.addEventListener("click", () => fecharDrawer(true));
 
-  // Fecha drawer ao clicar em item do menu (mobile)
-  sidebar.querySelectorAll(".nav-item, .sidebar-item, .sidebar-subitem").forEach((item) => {
-    item.addEventListener("click", () => {
-      if (ehMobile()) fecharDrawer();
-    });
+  sidebar.querySelectorAll(".sidebar-item, .sidebar-subitem").forEach((item) => {
+    item.addEventListener("click", () => { if (ehMobile()) fecharDrawer(false); });
   });
 
-  // Fecha com Escape
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && sidebar.classList.contains("sidebar--aberta")) {
-      fecharDrawer();
-    }
+    if (e.key === "Escape" && sidebar.classList.contains("aberta")) fecharDrawer(true);
   });
 
-  // Fecha drawer ao passar para desktop
   mobileMedia.addEventListener("change", () => {
-    if (!ehMobile()) fecharDrawer();
+    if (!ehMobile()) { sidebar.classList.remove("aberta"); if (backdrop) backdrop.classList.remove("visivel"); }
   });
+
+  // Restaura estado recolhido no desktop
+  try {
+    if (!ehMobile() && appShell && localStorage.getItem("budget_control_sidebar_recolhida") === "1") {
+      appShell.classList.add("sidebar-recolhida");
+    }
+  } catch {}
 })();
 
 // ── Iniciar App ────────────────────────────────────────────────────────

@@ -11,23 +11,21 @@
 {% endblock %}
 
 {% block content %}
-  <div class="layout-app">
+  <div class="app-shell" id="app-shell">
     {% include "partials/sidebar.html" %}
-    <div id="sidebar-overlay" class="sidebar-overlay"></div>
+    <div class="sidebar-backdrop" id="sidebar-backdrop" aria-hidden="true"></div>
 
-    <div class="layout-main">
-      {% include "partials/topbar.html" %}
+    <div class="app-workspace" id="app-workspace">
+      {% include "partials/header.html" %}
 
-      <div class="layout-content">
-        {% include "partials/filtros.html" %}
+      {% include "partials/filtros.html" %}
 
-        <!-- ── Conteúdo Principal ──────────────────────────────────────────────── -->
-        <main>
-          {% include "partials/kpis.html" %}
+      <!-- ── Conteúdo Principal ──────────────────────────────────────────────── -->
+      <main>
+        {% include "partials/kpis.html" %}
 
-          {% include "partials/tabelas.html" %}
-        </main>
-      </div>
+        {% include "partials/tabelas.html" %}
+      </main>
 
       {% include "partials/footer.html" %}
     </div>
