@@ -3,8 +3,8 @@
  * e o bloco final de refinamento visual do painel operacional.
  */
 @import url("./base/tokens.css");
-@import url("./layout/header.css");
 @import url("./layout/sidebar.css");
+@import url("./layout/header.css");
 @import url("./components/buttons.css");
 @import url("./components/filters.css");
 @import url("./components/kpis.css");

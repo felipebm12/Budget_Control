@@ -85,8 +85,11 @@ function renderizarIconeEmElemento(container, cfg) {
 }
 
 function aplicarIdentidadeNoCabecalho(cfg) {
-  const logoEl = document.getElementById("header-brand-logo");
-  const tituloEl = document.getElementById("header-brand-titulo");
+  // Suporta tanto o layout novo (sidebar) quanto o legado (header standalone)
+  const logoEl = document.getElementById("sidebar-brand-logo")
+              || document.getElementById("header-brand-logo");
+  const tituloEl = document.getElementById("sidebar-brand-titulo")
+                || document.getElementById("header-brand-titulo");
   renderizarIconeEmElemento(logoEl, cfg);
   if (tituloEl) {
     tituloEl.textContent = cfg.nome_empresa || "Controle Corporativo de Despesas";

@@ -43,14 +43,19 @@ body {
   outline-offset: 2px;
 }
 
-header:not(.app-topbar) {
+header {
+  /* substituído por .sidebar + .topbar — mantido apenas para compatibilidade com
+     páginas que ainda usem o <header> standalone (login, redefinir senha). */
   background: linear-gradient(135deg, #d9642b 0%, #bd521e 100%);
   padding: 1.25rem 1.5rem;
   box-shadow: 0 2px 0 rgba(255, 255, 255, .1) inset, 0 4px 14px rgba(143, 59, 20, .18);
 }
 
+/* No layout de sidebar o <header> standalone não existe; garante sem conflito */
+.layout-app header { display: none; }
+
 .header-content,
-.toolbar-container,
+.toolbar-container { max-width: 1360px; }
 main { max-width: 1360px; }
 
 .header-logo {
@@ -60,22 +65,6 @@ main { max-width: 1360px; }
   background: rgba(255, 255, 255, .18);
   color: #ffffff;
   overflow: hidden;
-}
-
-.header-logo--img {
-  width: auto;
-  min-width: 44px;
-  max-width: 148px;
-  height: 44px;
-  padding: 4px 8px;
-  background: rgba(255, 255, 255, 0.96);
-}
-
-@media (max-width: 480px) {
-  .header-logo--img {
-    max-width: 110px;
-    padding: 3px 6px;
-  }
 }
 
 .header-brand h1 { font-size: 1.125rem; letter-spacing: -.015em; }
@@ -97,14 +86,28 @@ main { max-width: 1360px; }
 .btn-cadastrar-despesa:hover { background: var(--verde-hover); box-shadow: 0 7px 16px rgba(15, 107, 73, .24); }
 
 .btn-menu-sistema {
-  background: rgba(255, 255, 255, .14);
-  border-color: rgba(255, 255, 255, .32);
+  background: var(--cinza-100);
+  border-color: var(--cinza-200);
   border-radius: 9px;
+  color: var(--cinza-700);
 }
 .btn-menu-sistema:hover, .btn-menu-sistema.ativo {
-  background: rgba(255, 255, 255, .24);
-  border-color: rgba(255, 255, 255, .52);
+  background: var(--cinza-200);
+  border-color: var(--cinza-300);
+  color: var(--cinza-800);
   box-shadow: none;
+}
+
+/* Badge de usuário no contexto da topbar (fundo branco) */
+.topbar .usuario-header-badge {
+  background: var(--cinza-100);
+  border-color: var(--cinza-200);
+  color: var(--cinza-700);
+}
+.topbar .usuario-header-nome { color: var(--cinza-800); }
+.topbar .usuario-header-tag {
+  background: var(--cinza-200);
+  color: var(--cinza-600);
 }
 
 .toolbar-container { margin-top: 1.5rem; }
@@ -175,7 +178,7 @@ thead th.th-sortable.sort-ativo { color: var(--primaria-hover); background: var(
 .dropdown-item:hover { background: #fdf5ef; }
 
 @media (max-width: 768px) {
-  header:not(.app-topbar) { padding: 1rem; }
+  header { padding: 1rem; }
   .toolbar-container, main { padding-left: .875rem; padding-right: .875rem; }
   .toolbar { padding: .875rem; }
   .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }

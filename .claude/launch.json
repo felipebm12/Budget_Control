@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Budget Control (Flask)",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["app.py"],
+      "port": 5000,
+      "cwd": "C:/Users/felip/Documents/GitHub/Budget_Control/python sections",
+      "env": {
+        "FLASK_DEBUG": "1",
+        "RECAPTCHA_ENABLED": "0"
+      }
+    }
+  ]
+}

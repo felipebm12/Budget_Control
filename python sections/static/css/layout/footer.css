@@ -1,5 +1,5 @@
-/* ── Footer ─────────────────────────────────────────────────────── */
-footer {
+/* ── Footer standalone (páginas sem sidebar: login, redefinir_senha) ─── */
+footer:not(.layout-footer) {
   text-align: center;
   font-size: .75rem;
   color: var(--cinza-600);
