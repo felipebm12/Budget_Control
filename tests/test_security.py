@@ -1687,6 +1687,109 @@ class SecurityVerificationSuite(unittest.TestCase):
         with self.client.session_transaction(base_url=self.https_url) as sess:
             self.assertEqual(sess.get("_user_id"), "1:2")
 
+    def test_42_atualizar_usuario_nao_revoga_sessao_sem_mudanca_permissao(self):
+        """Editar nome/e-mail de admin (ou usuário sem alterar permissões) não deve incrementar session_version."""
+        def _executar_atualizacao(user_atual_row, *, user_id, nome, tipo, ativo, current_user_id, permissoes, email):
+            estado_sql = {"revogar_sessoes": None}
+
+            class FakeCursor:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *_args):
+                    return None
+
+                def execute(self, sql, params=None):
+                    self.row = None
+                    if "SELECT tipo, ativo, COALESCE(permissoes" in sql:
+                        self.row = user_atual_row
+                    elif "SELECT 1 FROM usuarios WHERE LOWER(email)" in sql:
+                        self.row = None
+                    elif "UPDATE usuarios" in sql:
+                        estado_sql["revogar_sessoes"] = params[5]
+                        self.row = (
+                            user_id,
+                            "admin" if user_id == 1 else "usuario",
+                            params[0],
+                            params[2],
+                            params[3],
+                            params[4],
+                            params[1] or "",
+                        )
+
+                def fetchone(self):
+                    return self.row
+
+            class FakeConn:
+                def cursor(self):
+                    return FakeCursor()
+
+                def commit(self):
+                    pass
+
+            @contextmanager
+            def fake_db():
+                yield FakeConn()
+
+            with patch.object(database, "get_db_connection", fake_db), \
+                 patch.object(database, "_garantir_coluna_permissoes"), \
+                 patch.object(database, "invalidar_cache_usuario"):
+                atualizado = database.atualizar_usuario(
+                    user_id,
+                    nome,
+                    tipo,
+                    ativo,
+                    current_user_id,
+                    permissoes=permissoes,
+                    email=email,
+                )
+            return atualizado, estado_sql["revogar_sessoes"]
+
+        # 1. Admin editando o próprio nome com permissoes enviadas pelo modal -> NÃO revoga sessão
+        perms_admin = {k: True for k in database.PERMISSOES_PADRAO_USUARIO}
+        atualizado_admin, revogou_admin = _executar_atualizacao(
+            ("admin", True, {}, "admin@empresa.local"),
+            user_id=1,
+            nome="Administrador Novo",
+            tipo="admin",
+            ativo=True,
+            current_user_id=1,
+            permissoes=perms_admin,
+            email="admin@empresa.local",
+        )
+        self.assertEqual(atualizado_admin["nome_completo"], "Administrador Novo")
+        self.assertFalse(revogou_admin)
+
+        # 2. Usuário padrão editando apenas nome (permissões idênticas) -> NÃO revoga sessão
+        perms_padrao = database.normalizar_permissoes({}, "usuario")
+        _, revogou_user_igual = _executar_atualizacao(
+            ("usuario", True, perms_padrao, "user@empresa.local"),
+            user_id=2,
+            nome="Usuário Renomeado",
+            tipo="usuario",
+            ativo=True,
+            current_user_id=1,
+            permissoes=dict(perms_padrao),
+            email="user@empresa.local",
+        )
+        self.assertFalse(revogou_user_igual)
+
+        # 3. Usuário padrão com permissão efetivamente alterada -> REVOGA sessão
+        perms_alteradas = dict(perms_padrao)
+        primeira_chave = next(iter(perms_alteradas))
+        perms_alteradas[primeira_chave] = not perms_alteradas[primeira_chave]
+        _, revogou_user_diff = _executar_atualizacao(
+            ("usuario", True, perms_padrao, "user@empresa.local"),
+            user_id=2,
+            nome="Usuário Renomeado",
+            tipo="usuario",
+            ativo=True,
+            current_user_id=1,
+            permissoes=perms_alteradas,
+            email="user@empresa.local",
+        )
+        self.assertTrue(revogou_user_diff)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

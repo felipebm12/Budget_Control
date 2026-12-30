@@ -2015,10 +2015,12 @@ def atualizar_usuario(
                             "Não é possível alterar este usuário: o sistema deve possuir pelo menos um administrador ativo."
                         )
 
+                perms_atuais_norm = normalizar_permissoes(user_atual[2], user_atual[0])
                 perms_base = permissoes if permissoes is not None else user_atual[2]
                 perms_norm = normalizar_permissoes(perms_base, tipo)
+                permissoes_alteradas = (permissoes is not None) and (perms_norm != perms_atuais_norm)
 
-                revogar_sessoes = (not ativo) or (tipo != user_atual[0]) or (permissoes is not None)
+                revogar_sessoes = (not ativo) or (tipo != user_atual[0]) or permissoes_alteradas
                 cur.execute(
                     """
                     UPDATE usuarios

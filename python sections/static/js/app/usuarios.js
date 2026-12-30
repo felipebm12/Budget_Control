@@ -98,6 +98,11 @@ async function carregarUsuarios() {
   const scrollTopAnterior = scrollWrap ? scrollWrap.scrollTop : 0;
   try {
     const res = await fetch("/api/usuarios");
+    const contentType = res.headers.get("content-type") || "";
+    if (res.redirected || !contentType.includes("application/json")) {
+      window.location.href = "/login";
+      return;
+    }
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.erro || "Falha ao carregar lista de usuários.");
@@ -519,8 +524,20 @@ async function editarUsuario(id, nomeAtual, tipoAtual, ativoAtual) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(formValues)
     });
+    const contentType = res.headers.get("content-type") || "";
+    if (res.redirected || !contentType.includes("application/json")) {
+      window.location.href = "/login";
+      return;
+    }
     const data = await res.json();
     if (res.ok && data.sucesso) {
+      if (ehProprio && data.usuario) {
+        const novoNome = data.usuario.nome_completo || data.usuario.username || "";
+        const elHeaderNome = document.querySelector(".usuario-header-nome");
+        if (elHeaderNome) elHeaderNome.textContent = novoNome;
+        const elContaNome = document.getElementById("conta-resumo-nome");
+        if (elContaNome) elContaNome.textContent = novoNome;
+      }
       avisarSucesso(data.mensagem || "Usuário atualizado com sucesso!");
       await carregarUsuarios();
     } else {
